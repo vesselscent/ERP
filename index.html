@@ -4374,6 +4374,7 @@
         fn: 'switchAccTab',
         sub: [
           { id: 'lr', label: 'Laba Rugi' },
+          { id: 'lr12', label: 'LR Trend 12 Bln' },
           { id: 'neraca', label: 'Neraca' },
           { id: 'tb', label: 'Trial Balance' },
           { id: 'cf', label: 'Arus Kas' },
@@ -13360,6 +13361,7 @@
       { label: 'Pemakaian / Tester / Rusak', sub: 'Inventory', page: 'inventory', run: () => { navTo('inventory'); if (typeof switchInvTab === 'function') switchInvTab('usage'); } },
       { label: 'Finance & Kas / Beban', sub: 'Finance', page: 'finance', run: () => navTo('finance') },
       { label: 'Laba Rugi', sub: 'Accounting', page: 'accounting', run: () => { navTo('accounting'); if (typeof switchAccTab === 'function') switchAccTab('lr'); } },
+      { label: 'LR Trend 12 Bln', sub: 'Accounting', page: 'accounting', run: () => { navTo('accounting'); if (typeof switchAccTab === 'function') switchAccTab('lr12'); } },
       { label: 'Neraca', sub: 'Accounting', page: 'accounting', run: () => { navTo('accounting'); if (typeof switchAccTab === 'function') switchAccTab('neraca'); } },
       { label: 'Trial Balance', sub: 'Accounting', page: 'accounting', run: () => { navTo('accounting'); if (typeof switchAccTab === 'function') switchAccTab('tb'); } },
       { label: 'General Ledger (Buku Besar)', sub: 'Accounting', page: 'accounting', run: () => { navTo('accounting'); if (typeof switchAccTab === 'function') switchAccTab('gl'); } },
@@ -16121,11 +16123,34 @@
         try { return (typeof GAS_EXEC_URL !== 'undefined' && GAS_EXEC_URL) ? String(GAS_EXEC_URL) : ''; } catch (_) { return ''; }
       }
       window.getPeriodRegistry_ = function() {
+        const defUrl = getDefaultUrl_();
+        const defaults = [
+          { label: 'JAN-27', url: defUrl, status: 'OPEN' },
+          { label: 'DES-26', url: defUrl, status: 'OPEN' },
+          { label: 'NOV-26', url: '', status: 'CLOSED' },
+          { label: 'OKT-26', url: '', status: 'CLOSED' },
+          { label: 'SEP-26', url: '', status: 'CLOSED' },
+          { label: 'AGU-26', url: '', status: 'CLOSED' },
+          { label: 'JUL-26', url: '', status: 'CLOSED' },
+          { label: 'JUN-26', url: '', status: 'CLOSED' },
+          { label: 'MEI-26', url: '', status: 'CLOSED' }
+        ];
         let list = [];
         try { list = JSON.parse(localStorage.getItem(PM_KEY) || '[]') || []; } catch (_) { list = []; }
         if (!Array.isArray(list) || !list.length) {
-          const defUrl = getDefaultUrl_();
-          list = [{ label: 'DES-26', url: defUrl, status: 'OPEN' }];
+          list = defaults.slice();
+          try { localStorage.setItem(PM_KEY, JSON.stringify(list)); } catch (_) {}
+          return list;
+        }
+        let changed = false;
+        const have = new Set(list.map(p => String((p && p.label) || '').trim().toUpperCase()));
+        defaults.forEach(d => {
+          if (!have.has(d.label)) {
+            list.push(d);
+            changed = true;
+          }
+        });
+        if (changed) {
           try { localStorage.setItem(PM_KEY, JSON.stringify(list)); } catch (_) {}
         }
         return list;
@@ -16197,6 +16222,20 @@
           if (typeof loadData === 'function') loadData();
         } else {
           showToast('Periode aktif: ' + lbl + (target.status === 'CLOSED' ? ' (CLOSED • Read-Only)' : ' (OPEN)'), false);
+        }
+        if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+        if (typeof window.vsLoadLrTrend12m_ === 'function') {
+          const lr12 = document.getElementById('acc-lr12');
+          if (lr12 && !lr12.classList.contains('hidden')) window.vsLoadLrTrend12m_();
+        }
+        if (typeof window.vsIsFastModeActive_ === 'function' && window.vsIsFastModeActive_()) {
+          if (typeof loadFullGLTable === 'function') {
+            const glBox = document.getElementById('acc-gl');
+            if (glBox && !glBox.classList.contains('hidden')) loadFullGLTable(true);
+          }
+          if (typeof window.vsFastLoadTB_ === 'function') {
+            window.vsFastLoadTB_(lbl);
+          }
         }
       };
       window.openPeriodMgrModal = function() {
@@ -16514,6 +16553,7 @@
             localStorage.removeItem(LS_KEY);
           }
           sessionStorage.setItem(SS_TOK, data.access_token);
+          if (data.refresh_token) sessionStorage.setItem('vs_sb_refresh_v1', data.refresh_token);
           sessionStorage.setItem(SS_EML, (data.user && data.user.email) || email);
           el('vsSbPass').value = '';
           updateUIState();
@@ -16525,6 +16565,7 @@
       };
       window.vsSbLogout = function() {
         sessionStorage.removeItem(SS_TOK);
+        sessionStorage.removeItem('vs_sb_refresh_v1');
         sessionStorage.removeItem(SS_EML);
         el('vsSbPreview').innerHTML = '';
         el('vsSbMsg').textContent = '';
@@ -16990,6 +17031,74 @@
         w.document.write(docHtml);
         w.document.close();
       };
+    })();
+  </script>
+
+  <script>
+    (function() {
+      const LS_URL = 'vs_sb_url_v1';
+      const LS_KEY = 'vs_sb_pub_v1';
+      const SS_TOK = 'vs_sb_token_v1';
+      const SS_REF = 'vs_sb_refresh_v1';
+      const DEFAULT_SB_URL = 'https://vidmqwipgspjjbhciwdw.supabase.co';
+
+      let _refreshPromise = null;
+      window.vsSbRefreshToken_ = async function() {
+        const url = (localStorage.getItem(LS_URL) || DEFAULT_SB_URL).replace(/\/+$/, '');
+        const key = localStorage.getItem(LS_KEY) || '';
+        const ref = sessionStorage.getItem(SS_REF) || '';
+        if (!key || !ref) return false;
+        if (_refreshPromise) return _refreshPromise;
+        _refreshPromise = (async () => {
+          try {
+            const res = await fetch(url + '/auth/v1/token?grant_type=refresh_token', {
+              method: 'POST',
+              headers: { 'apikey': key, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ refresh_token: ref })
+            });
+            if (!res.ok) return false;
+            const d = await res.json();
+            if (!d.access_token) return false;
+            sessionStorage.setItem(SS_TOK, d.access_token);
+            if (d.refresh_token) sessionStorage.setItem(SS_REF, d.refresh_token);
+            return true;
+          } catch (_) {
+            return false;
+          } finally {
+            _refreshPromise = null;
+          }
+        })();
+        return _refreshPromise;
+      };
+
+      // Intercept fetch ke Supabase: jika HTTP 401, otomatis refresh token & ulangi 1x
+      if (window.fetch && !window._vsSbFetchWrapped_) {
+        window._vsSbFetchWrapped_ = true;
+        const _origFetch = window.fetch.bind(window);
+        window.fetch = async function(input, init) {
+          const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
+          const isSbRest = urlStr.includes('.supabase.co/rest/v1/');
+          const res = await _origFetch(input, init);
+          if (isSbRest && res.status === 401) {
+            const refreshed = await window.vsSbRefreshToken_();
+            if (refreshed) {
+              const newTok = sessionStorage.getItem(SS_TOK) || '';
+              const nextInit = Object.assign({}, init || {});
+              const hdrs = new Headers(nextInit.headers || (typeof input !== 'string' && input && input.headers) || {});
+              hdrs.set('Authorization', 'Bearer ' + newTok);
+              nextInit.headers = hdrs;
+              return _origFetch(input, nextInit);
+            } else {
+              sessionStorage.removeItem(SS_TOK);
+              sessionStorage.removeItem(SS_REF);
+              if (typeof showToast === 'function') {
+                showToast('Sesi DB habis (1 jam). Klik tombol DB di kanan atas untuk login ulang.', true);
+              }
+            }
+          }
+          return res;
+        };
+      }
     })();
   </script>
 </body>
