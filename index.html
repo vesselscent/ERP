@@ -7261,7 +7261,141 @@
       }).join('');
       return '<table class="rpt-table"><thead><tr><th>Uraian Akun</th><th class="num">' + escHtml(window._ACTIVE_PERIOD_LABEL_ || 'DES-26') + '</th><th class="num">' + escHtml(window._PREV_PERIOD_LABEL_ || 'NOV-26') + '</th><th class="num">' + escHtml(diffHeader || 'Perubahan') + '</th></tr></thead><tbody>' + body + '</tbody></table>';
     }
-    function printFinancialReport(type) {
+    async function printFinancialReport(type) {
+      const activeP = String(window._ACTIVE_PERIOD_LABEL_ || (document.getElementById('topPeriodBadge') && document.getElementById('topPeriodBadge').textContent) || 'DES-26').trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+      const sbUrl = (localStorage.getItem('vs_sb_url_v1') || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
+      const sbKey = localStorage.getItem('vs_sb_pub_v1') || '';
+      const sbTok = sessionStorage.getItem('vs_sb_token_v1') || '';
+
+      // Jika login Supabase dan bukan DES-26 (atau cetak TB/GL/LR/NERACA dari DB), tarik sesuai periode terpilih
+      if (sbKey && sbTok && (activeP !== 'DES-26' || type === 'TB' || type === 'GL')) {
+        const hdrs = { 'apikey': sbKey, 'Authorization': 'Bearer ' + sbTok };
+        try {
+          if (type === 'TB') {
+            showToast('Menyiapkan Trial Balance ' + activeP + ' dari Supabase...', false);
+            const r = await fetch(sbUrl + '/rest/v1/v_trial_balance?period_code=eq.' + encodeURIComponent(activeP) + '&order=account_code.asc', { headers: hdrs });
+            if (r.ok) {
+              const rows = await r.json();
+              if (!rows.length) return showToast('Belum ada data Trial Balance di Supabase untuk periode ' + activeP + '.', true);
+              let sumD = 0, sumC = 0;
+              const body = rows.map(x => {
+                sumD += Number(x.total_debit || 0);
+                sumC += Number(x.total_credit || 0);
+                return '<tr><td>' + escHtml(x.account_code) + '</td><td>' + escHtml(x.account_name) + '</td>' +
+                  '<td class="num">' + fmtRp(x.saldo_awal || 0) + '</td>' +
+                  '<td class="num">' + fmtRp(x.total_debit || 0) + '</td>' +
+                  '<td class="num">' + fmtRp(x.total_credit || 0) + '</td>' +
+                  '<td class="num">' + fmtRp(x.ending_balance || 0) + '</td></tr>';
+              }).join('');
+              const diff = Math.round((sumD - sumC) * 100) / 100;
+              const tbl = '<table class="rpt-table"><thead><tr><th>Akun</th><th>Nama Akun</th><th class="num">Saldo Awal</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Saldo Akhir</th></tr></thead><tbody>' + body + '</tbody>' +
+                '<tfoot><tr><td colspan="3">TOTAL (' + rows.length + ' akun)</td><td class="num">' + fmtRp(sumD) + '</td><td class="num">' + fmtRp(sumC) + '</td><td class="num">Selisih: ' + fmtRp(diff) + '</td></tr></tfoot></table>';
+              triggerFormalPrint('NERACA SALDO (TRIAL BALANCE) — ' + activeP, tbl, 'Sumber: Supabase • Periode ' + activeP + ' • Selisih: ' + fmtRp(diff));
+              return;
+            }
+          } else if (type === 'GL') {
+            showToast('Menyiapkan General Ledger ' + activeP + ' dari Supabase...', false);
+            const r = await fetch(sbUrl + '/rest/v1/general_ledger?select=entry_date,ref_no,account_code,description,debit,credit,accounts(account_name)&period_code=eq.' + encodeURIComponent(activeP) + '&order=entry_date.asc,id.asc&limit=5000', { headers: hdrs });
+            if (r.ok) {
+              const rows = await r.json();
+              if (!rows.length) return showToast('Belum ada transaksi General Ledger di Supabase untuk periode ' + activeP + '.', true);
+              let sumD = 0, sumC = 0;
+              const body = rows.map(x => {
+                sumD += Number(x.debit || 0);
+                sumC += Number(x.credit || 0);
+                const an = (x.accounts && x.accounts.account_name) || '';
+                return '<tr><td>' + escHtml(x.ref_no || '') + '</td><td style="white-space:nowrap;">' + escHtml(x.entry_date || '') + '</td>' +
+                  '<td>' + escHtml(x.account_code) + '</td><td>' + escHtml(an) + '</td>' +
+                  '<td class="num">' + (Number(x.debit) ? fmtRp(x.debit) : '-') + '</td>' +
+                  '<td class="num">' + (Number(x.credit) ? fmtRp(x.credit) : '-') + '</td>' +
+                  '<td>' + escHtml(x.description || '') + '</td></tr>';
+              }).join('');
+              const diff = Math.round((sumD - sumC) * 100) / 100;
+              const tbl = '<table class="rpt-table rpt-table-gl"><thead><tr><th>Ref</th><th>Tanggal</th><th>Akun</th><th>Nama Akun</th><th class="num">Debit</th><th class="num">Kredit</th><th>Keterangan</th></tr></thead><tbody>' + body + '</tbody>' +
+                '<tfoot><tr><td colspan="4">TOTAL (' + rows.length + ' baris jurnal)</td><td class="num">' + fmtRp(sumD) + '</td><td class="num">' + fmtRp(sumC) + '</td><td class="num">Var: ' + fmtRp(diff) + '</td></tr></tfoot></table>';
+              triggerFormalPrint('BUKU BESAR (GENERAL LEDGER) — ' + activeP, tbl, 'Sumber: Supabase • Periode ' + activeP + ' • Total baris: ' + rows.length);
+              return;
+            }
+          } else if (type === 'LR') {
+            showToast('Menyiapkan Laba Rugi ' + activeP + ' dari Supabase...', false);
+            const [rTb, rTr] = await Promise.all([
+              fetch(sbUrl + '/rest/v1/v_trial_balance?period_code=eq.' + encodeURIComponent(activeP) + '&order=account_code.asc', { headers: hdrs }),
+              fetch(sbUrl + '/rest/v1/monthly_trends?period_code=eq.' + encodeURIComponent(activeP), { headers: hdrs })
+            ]);
+            const tbRows = rTb.ok ? await rTb.json() : [];
+            const trRows = rTr.ok ? await rTr.json() : [];
+            if (tbRows.length) {
+              const pick = cat => tbRows.filter(x => x.category === cat);
+              const sumBal = arr => arr.reduce((a, x) => a + Number(x.ending_balance || 0), 0);
+              const pjl = pick('PENDAPATAN'), hpp = pick('HPP'), bbn = pick('BEBAN'), lain = pick('LAINNYA');
+              const sPjl = sumBal(pjl), sHpp = sumBal(hpp), sLk = sPjl - sHpp, sBbn = sumBal(bbn);
+              const sPl = lain.filter(x => x.normal_balance === 'K').reduce((a, x) => a + Number(x.ending_balance || 0), 0);
+              const sBl = lain.filter(x => x.normal_balance === 'D').reduce((a, x) => a + Number(x.ending_balance || 0), 0);
+              const sLb = sLk - sBbn + sPl - sBl;
+              const rowHtml = (lbl, val, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + escHtml(lbl) + '</td><td class="num">' + fmtRp(val) + '</td></tr>';
+              const body = [
+                pjl.map(x => rowHtml(x.account_code + ' — ' + x.account_name, x.ending_balance)).join(''),
+                rowHtml('TOTAL PENDAPATAN', sPjl, 'rpt-total'),
+                hpp.map(x => rowHtml(x.account_code + ' — ' + x.account_name, x.ending_balance)).join(''),
+                rowHtml('TOTAL HPP', sHpp, 'rpt-total'),
+                rowHtml('LABA KOTOR', sLk, 'rpt-total'),
+                bbn.map(x => rowHtml(x.account_code + ' — ' + x.account_name, x.ending_balance)).join(''),
+                rowHtml('TOTAL BEBAN OPERASIONAL', sBbn, 'rpt-total'),
+                rowHtml('PENDAPATAN LAIN-LAIN', sPl),
+                rowHtml('BEBAN LAIN-LAIN', sBl),
+                rowHtml('LABA BERSIH', sLb, 'rpt-total')
+              ].join('');
+              const tbl = '<table class="rpt-table"><thead><tr><th>Uraian Akun</th><th class="num">' + escHtml(activeP) + '</th></tr></thead><tbody>' + body + '</tbody></table>';
+              triggerFormalPrint('LAPORAN LABA RUGI — ' + activeP, tbl, 'Sumber: Supabase GL • Periode ' + activeP);
+              return;
+            } else if (trRows.length) {
+              const t = trRows[0];
+              const rowHtml = (lbl, val, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + escHtml(lbl) + '</td><td class="num">' + fmtRp(val || 0) + '</td></tr>';
+              const body = [
+                rowHtml('Penjualan', t.penjualan),
+                rowHtml('HPP', t.hpp),
+                rowHtml('LABA KOTOR', t.laba_kotor, 'rpt-total'),
+                rowHtml('Beban Operasional', t.beban_operasional),
+                rowHtml('Pendapatan Lain-lain', t.pendapatan_lain),
+                rowHtml('Beban Lain-lain', t.beban_lain),
+                rowHtml('LABA BERSIH', t.laba_bersih, 'rpt-total')
+              ].join('');
+              const tbl = '<table class="rpt-table"><thead><tr><th>Pos Laba Rugi</th><th class="num">' + escHtml(activeP) + '</th></tr></thead><tbody>' + body + '</tbody></table>';
+              triggerFormalPrint('LAPORAN LABA RUGI — ' + activeP, tbl, 'Sumber: Supabase Trend Historis • Periode ' + activeP);
+              return;
+            } else {
+              return showToast('Belum ada data Laba Rugi di Supabase untuk periode ' + activeP + '.', true);
+            }
+          } else if (type === 'NERACA') {
+            showToast('Menyiapkan Neraca ' + activeP + ' dari Supabase...', false);
+            const r = await fetch(sbUrl + '/rest/v1/v_trial_balance?period_code=eq.' + encodeURIComponent(activeP) + '&order=account_code.asc', { headers: hdrs });
+            if (r.ok) {
+              const tbRows = await r.json();
+              if (!tbRows.length) return showToast('Data Neraca rinci belum tersedia di Supabase untuk periode ' + activeP + ' (hanya histori ringkas Laba Rugi).', true);
+              const pick = cat => tbRows.filter(x => x.category === cat);
+              const sumBal = arr => arr.reduce((a, x) => a + Number(x.ending_balance || 0), 0);
+              const aset = pick('ASET'), kew = pick('KEWAJIBAN'), eku = pick('EKUITAS');
+              const sAset = sumBal(aset), sKew = sumBal(kew), sEku = sumBal(eku);
+              const rowHtml = (lbl, val, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + escHtml(lbl) + '</td><td class="num">' + fmtRp(val) + '</td></tr>';
+              const body = [
+                aset.map(x => rowHtml(x.account_code + ' — ' + x.account_name, x.ending_balance)).join(''),
+                rowHtml('TOTAL ASET', sAset, 'rpt-total'),
+                kew.map(x => rowHtml(x.account_code + ' — ' + x.account_name, x.ending_balance)).join(''),
+                rowHtml('TOTAL KEWAJIBAN', sKew, 'rpt-total'),
+                eku.map(x => rowHtml(x.account_code + ' — ' + x.account_name, x.ending_balance)).join(''),
+                rowHtml('TOTAL EKUITAS', sEku, 'rpt-total'),
+                rowHtml('JUMLAH LIABILITAS & EKUITAS', sKew + sEku, 'rpt-total')
+              ].join('');
+              const tbl = '<table class="rpt-table"><thead><tr><th>Uraian Akun</th><th class="num">' + escHtml(activeP) + '</th></tr></thead><tbody>' + body + '</tbody></table>';
+              triggerFormalPrint('LAPORAN POSISI KEUANGAN (NERACA) — ' + activeP, tbl, 'Sumber: Supabase GL • Periode ' + activeP);
+              return;
+            }
+          }
+        } catch (err) {
+          showToast('Gagal memuat ' + type + ' ' + activeP + ': ' + (err.message || err), true);
+          return;
+        }
+      }
       if (!APP_DATA) return showToast('Data belum selesai dimuat.', true);
       if (type === 'LR') {
         const tbl = buildCompReportHtml(APP_DATA.lrRows, ['LABA KOTOR', 'TOTAL BEBAN OPERASIONAL', 'LABA BERSIH'], 'Over/Under');
@@ -16898,26 +17032,34 @@
         const period = activePeriod();
         box.innerHTML = '<div class="py-6 text-center text-xs text-slate-500">Memuat Laba Rugi Trend 12 Bulan s/d ' + esc(period) + '...</div>';
         let rows = [];
+        let bebanDetail = [];
         let srcLabel = 'Lokal';
         let msTxt = '';
         const cfg = getSbCfg();
         if (cfg.key && cfg.tok) {
           try {
             const t0 = performance.now();
-            const res = await fetch(cfg.url + '/rest/v1/rpc/get_lr_trend_12m', {
-              method: 'POST',
-              headers: {
-                'apikey': cfg.key,
-                'Authorization': 'Bearer ' + cfg.tok,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({ p_end_period: period })
-            });
+            const hdrs = {
+              'apikey': cfg.key,
+              'Authorization': 'Bearer ' + cfg.tok,
+              'Content-Type': 'application/json'
+            };
+            const [res, resBeban] = await Promise.all([
+              fetch(cfg.url + '/rest/v1/rpc/get_lr_trend_12m', {
+                method: 'POST', headers: hdrs, body: JSON.stringify({ p_end_period: period })
+              }),
+              fetch(cfg.url + '/rest/v1/rpc/get_lr_trend_12m_beban_detail', {
+                method: 'POST', headers: hdrs, body: JSON.stringify({ p_end_period: period })
+              }).catch(() => null)
+            ]);
             const ms = Math.round(performance.now() - t0);
             if (res.ok) {
               rows = await res.json();
               srcLabel = 'Supabase';
               msTxt = ' • ' + ms + ' ms';
+            }
+            if (resBeban && resBeban.ok) {
+              bebanDetail = await resBeban.json();
             }
           } catch (e) {}
         }
@@ -16965,7 +17107,30 @@
                 mkRow('HPP', 'hpp', false, false) +
                 mkRow('Laba Kotor', 'laba_kotor', true, false) +
                 mkRow('Margin Kotor (%)', 'margin_pct', false, true) +
-                mkRow('Beban Operasional', 'beban_operasional', false, false) +
+                (function() {
+                  if (!Array.isArray(bebanDetail) || !bebanDetail.length) return '';
+                  const map = {};
+                  bebanDetail.forEach(function(b) {
+                    const k = b.account_code + '||' + (b.account_name || '');
+                    if (!map[k]) map[k] = { code: b.account_code, name: b.account_name || '', byP: {} };
+                    map[k].byP[b.period_code] = Number(b.amount || 0);
+                  });
+                  return Object.keys(map).sort().map(function(k) {
+                    const it = map[k];
+                    let t12 = 0;
+                    const tds = rows.map(function(x) {
+                      const v = Number(it.byP[x.period_code] || 0);
+                      t12 += v;
+                      return '<td class="py-1 px-2 text-right font-mono tabular-nums whitespace-nowrap ' + (v === 0 ? 'text-slate-300' : 'text-slate-600') + '">' + fmtRp(v) + '</td>';
+                    }).join('');
+                    return '<tr class="bg-slate-50/40">' +
+                      '<td class="py-1 pl-5 pr-2 sticky left-0 bg-slate-50/90 text-slate-600 whitespace-nowrap border-r">&#8627; ' + esc(it.code) + ' &mdash; ' + esc(it.name) + '</td>' +
+                      tds +
+                      '<td class="py-1 px-2 text-right font-mono text-slate-700 bg-indigo-50/30 border-l whitespace-nowrap">' + fmtRp(t12) + '</td>' +
+                    '</tr>';
+                  }).join('');
+                })() +
+                mkRow('Total Beban Operasional', 'beban_operasional', true, false) +
                 mkRow('Pendapatan Lain-lain', 'pendapatan_lain', false, false) +
                 mkRow('Beban Lain-lain', 'beban_lain', false, false) +
                 mkRow('Laba Bersih', 'laba_bersih', true, false) +
