@@ -17364,5 +17364,230 @@
       }
     })();
   </script>
+
+  <script>
+    /* =====================================================================
+     * VESSEL SCENT ERP - SUPABASE WRITE BRIDGE (Orders, Purchases, Stok, Tutup Buku)
+     * Memakai RPC atomik: post_order_atomic, post_purchase_atomic,
+     * post_stock_adjustment, close_and_rollover_period
+     * ===================================================================== */
+    (function() {
+      const LS_URL = 'vs_sb_url_v1';
+      const LS_KEY = 'vs_sb_pub_v1';
+      const SS_TOK = 'vs_sb_token_v1';
+      const SS_EML = 'vs_sb_email_v1';
+      const DEFAULT_SB_URL = 'https://vidmqwipgspjjbhciwdw.supabase.co';
+
+      function getCfg() {
+        return {
+          url: (localStorage.getItem(LS_URL) || DEFAULT_SB_URL).replace(/\/+$/, ''),
+          key: localStorage.getItem(LS_KEY) || '',
+          tok: sessionStorage.getItem(SS_TOK) || '',
+          email: sessionStorage.getItem(SS_EML) || 'web-user'
+        };
+      }
+      function activePeriod() {
+        return String(window._ACTIVE_PERIOD_LABEL_ || (document.getElementById('topPeriodBadge') && document.getElementById('topPeriodBadge').textContent) || 'DES-26')
+          .trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+      }
+
+      window.vsSbCallRpc_ = async function(fnName, body) {
+        const cfg = getCfg();
+        if (!cfg.key || !cfg.tok) throw new Error('Belum login Supabase (klik tombol DB di kanan atas).');
+        const t0 = performance.now();
+        const res = await fetch(cfg.url + '/rest/v1/rpc/' + fnName, {
+          method: 'POST',
+          headers: {
+            'apikey': cfg.key,
+            'Authorization': 'Bearer ' + cfg.tok,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(body || {})
+        });
+        const ms = Math.round(performance.now() - t0);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.message || data.details || data.hint || ('HTTP ' + res.status));
+        }
+        return { data: data, ms: ms };
+      };
+
+      // 1. Tutup Buku & Rollover Periode di Supabase (No 1 & No 2)
+      window.vsClosePeriodSb_ = async function() {
+        const closeP = String((document.getElementById('closeLabel') && document.getElementById('closeLabel').value) || activePeriod()).trim().toUpperCase();
+        const nextP = String((document.getElementById('rollNextLabel') && document.getElementById('rollNextLabel').value) || '').trim().toUpperCase();
+        if (!nextP) return showToast('Isi kode periode berikutnya dulu (misal: JAN-27).', true);
+        if (!confirm('Tutup buku periode ' + closeP + ' di Supabase dan buka periode ' + nextP + '?\n\nPeriode ' + closeP + ' akan terkunci CLOSED (Read-Only) dan saldo akhir Neraca otomatis dibawa ke ' + nextP + '.')) return;
+
+        const _mList = ['JAN','FEB','MAR','APR','MEI','JUN','JUL','AGU','SEP','OKT','NOV','DES'];
+        const _mFull = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+        const pm = nextP.match(/^([A-Z]{3})-(\d{2})$/);
+        if (!pm) return showToast('Format periode berikutnya harus seperti JAN-27.', true);
+        const mi = _mList.indexOf(pm[1]);
+        const yr = 2000 + Number(pm[2]);
+        if (mi < 0) return showToast('Nama bulan tidak valid: ' + pm[1], true);
+        const startDt = yr + '-' + String(mi + 1).padStart(2, '0') + '-01';
+        const lastDay = new Date(yr, mi + 1, 0).getDate();
+        const endDt = yr + '-' + String(mi + 1).padStart(2, '0') + '-' + String(lastDay).padStart(2, '0');
+        const nextLbl = _mFull[mi] + ' ' + yr;
+
+        try {
+          const r = await window.vsSbCallRpc_('close_and_rollover_period', {
+            p_close_period: closeP,
+            p_next_period: nextP,
+            p_next_label: nextLbl,
+            p_next_start: startDt,
+            p_next_end: endDt,
+            p_actor: getCfg().email
+          });
+          showToast('Tutup buku Supabase selesai (' + r.ms + ' ms): ' + closeP + ' CLOSED -> ' + nextP + ' OPEN (' + (r.data.snapshots_carried || 0) + ' akun dibawa).', false);
+          if (typeof window.renderPeriodSwitchers_ === 'function') window.renderPeriodSwitchers_();
+        } catch (err) {
+          showToast('Gagal tutup buku Supabase: ' + (err.message || err), true);
+        }
+      };
+
+      // Inject tombol "Tutup Buku Supabase" di panel Tutup Buku bila elemen #rollNextLabel ada
+      function injectCloseSbBtn() {
+        const nl = document.getElementById('rollNextLabel');
+        if (!nl || document.getElementById('vsCloseSbBtn')) return;
+        const wrap = document.createElement('div');
+        wrap.className = 'mt-3 pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2';
+        wrap.innerHTML =
+          '<div class="text-[11px] text-slate-500"><b>Supabase DB:</b> Kunci periode aktif (<b>CLOSED</b>) &amp; carry-forward saldo akhir Neraca otomatis ke periode berikutnya.</div>' +
+          '<button type="button" id="vsCloseSbBtn" onclick="window.vsClosePeriodSb_()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">&#128274; Tutup Buku &amp; Rollover (DB)</button>';
+        const host = nl.closest('.bg-white') || nl.parentElement;
+        if (host) host.appendChild(wrap);
+      }
+
+      // 2. Patch saveStockAdjust agar ikut simpan atomik ke Supabase bila sudah login DB
+      const _origSaveAdj = window.saveStockAdjust;
+      if (typeof _origSaveAdj === 'function' && !window._vsAdjPatched_) {
+        window._vsAdjPatched_ = true;
+        window.saveStockAdjust = async function() {
+          const cfg = getCfg();
+          if (cfg.key && cfg.tok) {
+            const rows = Array.from(document.querySelectorAll('#adjItemsWrap .adj-row'));
+            const items = rows.map(r => ({
+              deskripsi: (r.querySelector('.adj-item-sel') || {}).value || '',
+              deltaQty: Number((r.querySelector('.adj-qty-inp') || {}).value || 0),
+              unitCost: Number((r.querySelector('.adj-cost-inp') || {}).value || 0),
+            })).filter(it => it.deskripsi && it.deltaQty !== 0);
+            if (!items.length) return showToast('Pilih minimal 1 item dan isi Qty (+/-).', true);
+
+            const moveDate = (document.getElementById('adjDate') || {}).value || null;
+            const ket = String((document.getElementById('adjKet') || {}).value || '').trim();
+            const offsetAkun = String((document.getElementById('adjOffset') || {}).value || '510032');
+            const period = activePeriod();
+            try {
+              for (const it of items) {
+                const match = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.stockItems))
+                  ? APP_DATA.stockItems.find(s => s.nama === it.deskripsi || s.kode === it.deskripsi)
+                  : null;
+                const sku = match ? match.kode : it.deskripsi;
+                const val = Math.round(Math.abs(it.deltaQty) * (it.unitCost || (match ? Number(match.avgCost || 0) : 0)) * 100) / 100;
+                const gl = val > 0 ? (it.deltaQty > 0
+                  ? [{ account_code: '110000', debit: val, credit: 0, description: 'OPNAME + ' + sku }, { account_code: offsetAkun, debit: 0, credit: val, description: 'OPNAME + ' + sku }]
+                  : [{ account_code: offsetAkun, debit: val, credit: 0, description: 'OPNAME - ' + sku }, { account_code: '110000', debit: 0, credit: val, description: 'OPNAME - ' + sku }]
+                ) : [];
+                await window.vsSbCallRpc_('post_stock_adjustment', {
+                  p_period_code: period,
+                  p_move_date: moveDate,
+                  p_sku: sku,
+                  p_move_type: 'ADJ',
+                  p_qty: it.deltaQty,
+                  p_unit_cost: it.unitCost || null,
+                  p_notes: ket || ('Penyesuaian stok ' + it.deskripsi),
+                  p_gl_lines: gl,
+                  p_actor: cfg.email
+                });
+              }
+              showToast('Penyesuaian stok tersimpan ke Supabase (' + items.length + ' item).', false);
+              if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+              return;
+            } catch (err) {
+              showToast('Gagal simpan stok ke Supabase: ' + (err.message || err), true);
+              return;
+            }
+          }
+          return _origSaveAdj.apply(this, arguments);
+        };
+      }
+
+      // 3. Patch savePurchase agar ikut simpan ke Supabase bila sudah login DB
+      const _origSavePur = window.savePurchase;
+      if (typeof _origSavePur === 'function' && !window._vsPurPatched_) {
+        window._vsPurPatched_ = true;
+        window.savePurchase = async function() {
+          const cfg = getCfg();
+          if (cfg.key && cfg.tok) {
+            const inv = String((document.getElementById('purInv') || {}).value || '').trim();
+            const dateVal = String((document.getElementById('purDate') || {}).value || '').trim();
+            const supplier = String((document.getElementById('purSupplier') || {}).value || '').trim();
+            const metode = String((document.getElementById('purMetode') || {}).value || '').trim();
+            const item = String((document.getElementById('purItem') || {}).value || '').trim();
+            const kat = String((document.getElementById('purKategori') || {}).value || 'LAINNYA').trim();
+            const qty = Number((document.getElementById('purQty') || {}).value || 0);
+            const nilai = Number((document.getElementById('purNilai') || {}).value || 0);
+            const ongkir = Number((document.getElementById('purOngkir') || {}).value || 0);
+            const layanan = Number((document.getElementById('purLayanan') || {}).value || 0);
+            const diskon = Number((document.getElementById('purDiskon') || {}).value || 0);
+            if (!item || qty <= 0 || nilai <= 0) {
+              return _origSavePur.apply(this, arguments);
+            }
+            const total = Math.round((nilai + ongkir + layanan - diskon) * 100) / 100;
+            const unitCost = qty > 0 ? Math.round((nilai / qty) * 10000) / 10000 : 0;
+            const match = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.stockItems))
+              ? APP_DATA.stockItems.find(s => s.nama === item || s.kode === item)
+              : null;
+            const sku = match ? match.kode : item.toUpperCase().replace(/[^A-Z0-9]+/g, '-').slice(0, 24);
+            const creditAcc = /spaylater/i.test(metode) ? '212010' : /kredivo/i.test(metode) ? '212009' : /seabank/i.test(metode) ? '112001' : /shopeepay/i.test(metode) ? '112010' : '212011';
+            const gl = [
+              { account_code: '110000', debit: nilai, credit: 0, description: item + ' - ' + qty },
+              { account_code: creditAcc, debit: 0, credit: total, description: 'Pembelian ' + (inv || item) }
+            ];
+            if (ongkir > 0) gl.push({ account_code: '510020', debit: ongkir, credit: 0, description: 'Ongkir ' + (inv || item) });
+            if (layanan > 0) gl.push({ account_code: '510030', debit: layanan, credit: 0, description: 'Layanan ' + (inv || item) });
+            if (diskon > 0) gl.push({ account_code: '610021', debit: 0, credit: diskon, description: 'Diskon ' + (inv || item) });
+            try {
+              const r = await window.vsSbCallRpc_('post_purchase_atomic', {
+                p_purchase: {
+                  period_code: activePeriod(),
+                  purchase_no: inv || '',
+                  purchase_date: dateVal || null,
+                  supplier_name: supplier,
+                  subtotal: nilai,
+                  discount: diskon,
+                  shipping_cost: ongkir + layanan,
+                  total_amount: total,
+                  payment_method: metode
+                },
+                p_items: [{ sku: sku, item_name: item, category: kat, unit: 'pcs', qty: qty, unit_cost: unitCost }],
+                p_gl_lines: gl,
+                p_actor: cfg.email
+              });
+              showToast('Pembelian tersimpan ke Supabase • ' + r.data.purchase_no + ' (' + r.ms + ' ms).', false);
+              if (document.getElementById('purItem')) document.getElementById('purItem').value = '';
+              if (document.getElementById('purQty')) document.getElementById('purQty').value = '';
+              if (document.getElementById('purNilai')) document.getElementById('purNilai').value = '';
+              if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+              return;
+            } catch (err) {
+              showToast('Gagal simpan pembelian ke Supabase: ' + (err.message || err), true);
+              return;
+            }
+          }
+          return _origSavePur.apply(this, arguments);
+        };
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', injectCloseSbBtn);
+      } else {
+        injectCloseSbBtn();
+      }
+      setTimeout(injectCloseSbBtn, 800);
+    })();
+  </script>
 </body>
 </html>
