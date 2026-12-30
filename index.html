@@ -7491,6 +7491,9 @@
           return;
         }
       }
+      if (activeP !== 'DES-26' && (!sbKey || !sbTok)) {
+        return showToast('Periode ' + activeP + ' diambil dari Supabase — silakan klik tombol DB di kanan atas untuk login dulu.', true);
+      }
       if (!APP_DATA) return showToast('Data belum selesai dimuat.', true);
       if (type === 'LR') {
         const tbl = buildCompReportHtml(APP_DATA.lrRows, ['LABA KOTOR', 'TOTAL BEBAN OPERASIONAL', 'LABA BERSIH'], 'Over/Under');
