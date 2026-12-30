@@ -837,6 +837,18 @@
     body.vs-no-edit button[onclick*="editVarian("],
     body.vs-no-edit button[onclick*="editAkunForm("],
     body.vs-no-edit button[onclick*="editMitra("],
+        /* ===== KUNCI READ-ONLY PERIODE CLOSED (ALA ACCURATE / ORACLE) ===== */
+    body.vs-period-closed button[onclick*="enterJournalEditMode"],
+    body.vs-period-closed #jrDelBtn,
+    body.vs-period-closed #jrSaveEditBtn,
+    body.vs-period-closed #juBtn,
+    body.vs-period-closed #rollBtn,
+    body.vs-period-closed button[onclick*="addJournalEditRow"],
+    body.vs-period-closed button[onclick*="submitFinanceEntry"] {
+      display: none !important;
+    }
+    body.vs-period-closed .vs-closed-only { display: flex !important; }
+    .vs-closed-only { display: none; }
     body.vs-no-edit button[onclick*="enterJournalEditMode"] {
       display: none !important;
     }
@@ -3396,7 +3408,13 @@
 
       <!-- 6. ACCOUNTING (Laporan, Jurnal Umum, Tutup Buku) -->
       <section id="page-accounting" class="page hidden space-y-5">
-        <div><h2 class="text-xl font-bold text-slate-900">Accounting — Laporan, Jurnal Umum &amp; Tutup Buku</h2></div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-xl font-bold text-slate-900">Accounting — Laporan, Jurnal Umum &amp; Tutup Buku</h2>
+          <div class="vs-period-bar no-print flex flex-wrap items-center gap-2"></div>
+        </div>
+        <div class="vs-closed-only no-print items-center gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 text-xs font-semibold">
+          <span>&#128274; Periode ini berstatus <b>CLOSED (Read-Only)</b> — laporan &amp; cetak PDF tetap aktif, namun tambah/edit/hapus transaksi dikunci.</span>
+        </div>
         <div class="flex flex-wrap gap-2">
           <button onclick="switchAccTab('lr')" data-acc="lr" class="acc-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white">Laba Rugi</button>
           <button onclick="switchAccTab('neraca')" data-acc="neraca" class="acc-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border text-slate-600">Neraca</button>
@@ -4051,7 +4069,13 @@
 
       <!-- 10. EXPORT & MENU AROMA CUSTOMER -->
       <section id="page-export" class="page hidden space-y-5">
-        <div class="no-print"><h2 class="text-xl font-bold text-slate-900">Report</h2><p class="text-xs text-slate-500">Cetak laporan keuangan PDF, unduh data CSV/Excel, atau cetak list aroma siap kirim ke customer</p></div>
+        <div class="no-print flex flex-wrap items-start justify-between gap-2">
+          <div><h2 class="text-xl font-bold text-slate-900">Report</h2><p class="text-xs text-slate-500">Cetak laporan keuangan PDF, unduh data CSV/Excel, atau cetak list aroma siap kirim ke customer</p></div>
+          <div class="vs-period-bar flex flex-wrap items-center gap-2"></div>
+        </div>
+        <div class="vs-closed-only no-print items-center gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 text-xs font-semibold">
+          <span>&#128274; Periode ini berstatus <b>CLOSED (Read-Only)</b> — data historis siap dilihat &amp; dicetak PDF.</span>
+        </div>
 
         <div id="exp-panel-keuangan" class="exp-panel no-print bg-white rounded-2xl border p-4 space-y-2.5">
           <h3 class="text-sm font-bold text-slate-900">Cetak Laporan Keuangan (PDF Formal)</h3>
@@ -6836,6 +6860,7 @@
       showToast('Simulasi direset — kembali ke periode asli demo.', false);
     }
     async function runRollOver() {
+      if (!isDemoMode_() && typeof isActivePeriodClosed_ === 'function' && isActivePeriodClosed_()) { showToast('Periode ini sudah CLOSED — tidak bisa tutup buku ulang.', true); return; }
       const curLabel = document.getElementById('closeLabel').value;
       const nextLabel = document.getElementById('rollNextLabel').value;
       if (isDemoMode_()) {
@@ -11185,6 +11210,7 @@
     }
     function saveJournalEdit() {
       if (blockIfDemo_()) return;
+      if (typeof isActivePeriodClosed_ === 'function' && isActivePeriodClosed_()) { showToast('Periode ini sudah CLOSED (Read-Only) — tidak bisa diedit.', true); return; }
       const trs = Array.from(document.querySelectorAll('#jrBody .jr-edit-row'));
       const sharedDate = ((document.getElementById('jrSharedDate') || {}).value || '').trim();
       const sharedPihak = ((document.getElementById('jrSharedPihak') || {}).value || '').trim();
@@ -15930,6 +15956,179 @@
 
       window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
     }
+  </script>
+
+  <!-- MODAL KELOLA PERIODE (ALA ACCURATE / ORACLE) -->
+  <div id="periodMgrModal" class="no-print hidden fixed inset-0 z-[220] bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-4">
+      <div class="flex items-center justify-between border-b pb-2.5">
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">Kelola Daftar Periode Akuntansi</h3>
+          <p class="text-[11px] text-slate-500">Pilih periode bebas di Accounting &amp; Report. Periode <b>CLOSED</b> otomatis Read-Only.</p>
+        </div>
+        <button type="button" onclick="document.getElementById('periodMgrModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <div id="periodMgrList" class="space-y-2 text-xs"></div>
+      <div class="pt-3 border-t space-y-2.5">
+        <p class="text-xs font-bold text-slate-700">+ Tambah / Update Periode</p>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <input type="text" id="pmLabel" placeholder="Contoh: JAN-27" class="border rounded-xl px-3 py-2 text-xs uppercase" />
+          <select id="pmStatus" class="border rounded-xl px-3 py-2 text-xs bg-white">
+            <option value="OPEN">OPEN (Bisa Edit)</option>
+            <option value="CLOSED">CLOSED (Read-Only)</option>
+          </select>
+          <button type="button" onclick="savePeriodEntry_()" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs">Simpan Periode</button>
+        </div>
+        <input type="url" id="pmUrl" placeholder="URL Web App Apps Script (/exec) periode tersebut" class="w-full border rounded-xl px-3 py-2 text-xs" />
+        <p class="text-[10px] text-slate-400">Daftar periode tersimpan lokal di browser ini. Kosongkan URL jika hanya ingin mengunci status periode aktif.</p>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function() {
+      const PM_KEY = 'vs_period_registry_v1';
+      function getDefaultUrl_() {
+        try { return (typeof GAS_EXEC_URL !== 'undefined' && GAS_EXEC_URL) ? String(GAS_EXEC_URL) : ''; } catch (_) { return ''; }
+      }
+      window.getPeriodRegistry_ = function() {
+        let list = [];
+        try { list = JSON.parse(localStorage.getItem(PM_KEY) || '[]') || []; } catch (_) { list = []; }
+        if (!Array.isArray(list) || !list.length) {
+          const defUrl = getDefaultUrl_();
+          list = [{ label: 'DES-26', url: defUrl, status: 'OPEN' }];
+          try { localStorage.setItem(PM_KEY, JSON.stringify(list)); } catch (_) {}
+        }
+        return list;
+      };
+      window.savePeriodRegistry_ = function(list) {
+        try { localStorage.setItem(PM_KEY, JSON.stringify(list || [])); } catch (_) {}
+      };
+      window.getActivePeriodEntry_ = function() {
+        const curLbl = String(window._ACTIVE_PERIOD_LABEL_ || 'DES-26').trim().toUpperCase();
+        const list = window.getPeriodRegistry_();
+        return list.find(p => String(p.label || '').trim().toUpperCase() === curLbl) || list[0] || { label: curLbl, url: getDefaultUrl_(), status: 'OPEN' };
+      };
+      window.isActivePeriodClosed_ = function() {
+        const ent = window.getActivePeriodEntry_();
+        return Boolean(ent && String(ent.status || '').toUpperCase() === 'CLOSED');
+      };
+      window.applyPeriodLockUI_ = function() {
+        const closed = window.isActivePeriodClosed_();
+        document.body.classList.toggle('vs-period-closed', closed);
+        const curLbl = String(window._ACTIVE_PERIOD_LABEL_ || 'DES-26').trim().toUpperCase();
+        const tBadge = document.getElementById('topPeriodBadge');
+        if (tBadge) {
+          tBadge.textContent = curLbl + (closed ? ' • CLOSED' : '');
+          tBadge.className = closed
+            ? 'px-2 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold tracking-wider leading-none'
+            : 'px-2 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold tracking-wider leading-none';
+        }
+      };
+      window.renderPeriodSwitchers_ = function() {
+        const list = window.getPeriodRegistry_();
+        const curLbl = String(window._ACTIVE_PERIOD_LABEL_ || (list[0] && list[0].label) || 'DES-26').trim().toUpperCase();
+        const ent = window.getActivePeriodEntry_();
+        const isClosed = String(ent.status || '').toUpperCase() === 'CLOSED';
+        const isAdmin = Boolean(typeof CURRENT_USER === 'undefined' || !CURRENT_USER || CURRENT_USER.isAdmin);
+        const opts = list.map(p => {
+          const lbl = String(p.label || '').toUpperCase();
+          const st = String(p.status || 'OPEN').toUpperCase();
+          return '<option value="' + escHtml(lbl) + '"' + (lbl === curLbl ? ' selected' : '') + '>' + escHtml(lbl) + (st === 'CLOSED' ? ' (CLOSED)' : ' (OPEN)') + '</option>';
+        }).join('');
+        const badgeHtml = isClosed
+          ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">&#128274; CLOSED</span>'
+          : '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">OPEN</span>';
+        const mgrBtn = isAdmin ? '<button type="button" onclick="openPeriodMgrModal()" class="px-2.5 py-1 rounded-lg border bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-semibold">&#9881; Kelola</button>' : '';
+        document.querySelectorAll('.vs-period-bar').forEach(el => {
+          el.innerHTML = '<label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">Periode' +
+            '<select onchange="switchActivePeriod_(this.value)" class="border rounded-lg px-2 py-1 text-xs font-bold bg-white text-slate-800">' + opts + '</select></label>' + badgeHtml + mgrBtn;
+        });
+        window.applyPeriodLockUI_();
+      };
+      window.switchActivePeriod_ = function(label) {
+        const lbl = String(label || '').trim().toUpperCase();
+        const list = window.getPeriodRegistry_();
+        const target = list.find(p => String(p.label || '').trim().toUpperCase() === lbl);
+        if (!target) return;
+        window._ACTIVE_PERIOD_LABEL_ = lbl;
+        const sLabel = document.getElementById('sidePeriodLabel');
+        if (sLabel) sLabel.textContent = 'Periode ' + lbl;
+        const dSub = document.getElementById('dashPeriodSub');
+        if (dSub) dSub.textContent = 'Data live Google Sheets • ' + lbl;
+        window.renderPeriodSwitchers_();
+        if (target.url && typeof GAS_EXEC_URL !== 'undefined' && target.url !== GAS_EXEC_URL && !isDemoMode_()) {
+          window.GAS_EXEC_URL = target.url;
+          if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+          showToast('Memuat data periode ' + lbl + (target.status === 'CLOSED' ? ' (Read-Only)...' : '...'), false);
+          if (typeof loadData === 'function') loadData();
+        } else {
+          showToast('Periode aktif: ' + lbl + (target.status === 'CLOSED' ? ' (CLOSED • Read-Only)' : ' (OPEN)'), false);
+        }
+      };
+      window.openPeriodMgrModal = function() {
+        const m = document.getElementById('periodMgrModal');
+        if (!m) return;
+        window.renderPeriodMgrList_();
+        m.classList.remove('hidden');
+      };
+      window.renderPeriodMgrList_ = function() {
+        const el = document.getElementById('periodMgrList');
+        if (!el) return;
+        const list = window.getPeriodRegistry_();
+        el.innerHTML = list.map((p, i) => {
+          const isClosed = String(p.status || 'OPEN').toUpperCase() === 'CLOSED';
+          return '<div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border">' +
+            '<div class="min-w-0 flex-1"><div class="font-bold text-slate-800">' + escHtml(p.label) + ' ' +
+              (isClosed ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9px]">CLOSED</span>' : '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[9px]">OPEN</span>') +
+            '</div><div class="text-[10px] text-slate-400 truncate">' + escHtml(p.url || '(URL default)') + '</div></div>' +
+            '<div class="flex items-center gap-1.5">' +
+              '<button type="button" onclick="togglePeriodStatus_(' + i + ')" class="px-2 py-1 rounded-lg border bg-white hover:bg-slate-100 text-[10px] font-bold">' + (isClosed ? 'Buka OPEN' : 'Kunci CLOSED') + '</button>' +
+              (list.length > 1 ? '<button type="button" onclick="removePeriodEntry_(' + i + ')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[10px] font-bold">Hapus</button>' : '') +
+            '</div></div>';
+        }).join('');
+      };
+      window.savePeriodEntry_ = function() {
+        const lbl = ((document.getElementById('pmLabel') || {}).value || '').trim().toUpperCase();
+        const status = ((document.getElementById('pmStatus') || {}).value || 'OPEN').toUpperCase();
+        const url = ((document.getElementById('pmUrl') || {}).value || '').trim();
+        if (!lbl) return showToast('Isi label periode dulu (mis. JAN-27).', true);
+        const list = window.getPeriodRegistry_();
+        const idx = list.findIndex(p => String(p.label || '').trim().toUpperCase() === lbl);
+        if (idx !== -1) {
+          list[idx].status = status;
+          if (url) list[idx].url = url;
+        } else {
+          list.push({ label: lbl, url: url || getDefaultUrl_(), status: status });
+        }
+        window.savePeriodRegistry_(list);
+        if (document.getElementById('pmLabel')) document.getElementById('pmLabel').value = '';
+        if (document.getElementById('pmUrl')) document.getElementById('pmUrl').value = '';
+        window.renderPeriodMgrList_();
+        window.renderPeriodSwitchers_();
+        showToast('Periode ' + lbl + ' (' + status + ') tersimpan.', false);
+      };
+      window.togglePeriodStatus_ = function(idx) {
+        const list = window.getPeriodRegistry_();
+        if (!list[idx]) return;
+        list[idx].status = (String(list[idx].status || 'OPEN').toUpperCase() === 'CLOSED') ? 'OPEN' : 'CLOSED';
+        window.savePeriodRegistry_(list);
+        window.renderPeriodMgrList_();
+        window.renderPeriodSwitchers_();
+        showToast('Status ' + list[idx].label + ' diubah menjadi ' + list[idx].status + '.', false);
+      };
+      window.removePeriodEntry_ = function(idx) {
+        const list = window.getPeriodRegistry_();
+        if (list.length <= 1 || !list[idx]) return;
+        const removed = list.splice(idx, 1)[0];
+        window.savePeriodRegistry_(list);
+        window.renderPeriodMgrList_();
+        window.renderPeriodSwitchers_();
+        showToast('Periode ' + removed.label + ' dihapus dari daftar.', false);
+      };
+      document.addEventListener('DOMContentLoaded', () => {
+        setTimeout(() => { if (typeof window.renderPeriodSwitchers_ === 'function') window.renderPeriodSwitchers_(); }, 250);
+      });
+    })();
   </script>
 </body>
 </html>
