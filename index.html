@@ -6788,9 +6788,26 @@
         }
         if (APP_DATA && APP_DATA.kpi) {
           APP_DATA.kpi.penjualan = 0;
+          APP_DATA.kpi.totalOrder = 0;
           APP_DATA.kpi.hpp = 0;
+          APP_DATA.kpi.labaKotor = 0;
+          APP_DATA.kpi.marginKotor = 0;
+          APP_DATA.kpi.bebanOps = 0;
           APP_DATA.kpi.labaBersih = 0;
+          APP_DATA.kpi.totalPembelian = 0;
+          APP_DATA.kpi.diskonPembelian = 0;
+          APP_DATA.kpi.totalDiskonBeli = 0;
           if (depEst > 0 && APP_DATA.kpi.totalAset) APP_DATA.kpi.totalAset = Math.max(0, Number(APP_DATA.kpi.totalAset) - depEst);
+          if (depEst > 0 && APP_DATA.kpi.alatPerlengkapan) APP_DATA.kpi.alatPerlengkapan = Math.max(0, Number(APP_DATA.kpi.alatPerlengkapan) - depEst);
+        }
+        if (APP_DATA && APP_DATA.sellerStats) {
+          const resetS = {};
+          Object.keys(APP_DATA.sellerStats).forEach(k => { resetS[k] = { order: 0, omzet: 0, hpp: 0 }; });
+          APP_DATA.sellerStats = resetS;
+        }
+        if (APP_DATA) {
+          APP_DATA.recentOrders = [];
+          APP_DATA.recentPurchases = [];
         }
         if (typeof renderData === 'function') renderData(APP_DATA);
       } catch (e) {
