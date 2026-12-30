@@ -7133,6 +7133,16 @@
           '<tfoot><tr><td colspan="3">TOTAL</td><td class="num">' + fmtRp(sumD) + '</td><td class="num">' + fmtRp(sumC) + '</td><td class="num">' + fmtRp(APP_DATA.kpi.tbVar || 0) + '</td></tr></tfoot></table>';
         triggerFormalPrint('NERACA SALDO (TRIAL BALANCE)', tbl, 'Selisih Trial Balance: ' + fmtRp(APP_DATA.kpi.tbVar || 0));
       } else if (type === 'GL') {
+        if (isDemoMode_() && window._DEMO_ORIG_APP_DATA_) {
+          const rows = (FULL_GL_CACHE && Array.isArray(FULL_GL_CACHE.rows)) ? FULL_GL_CACHE.rows : [];
+          const body = rows.length
+            ? rows.map(r => '<tr><td>' + escHtml(r.ref) + '</td><td style="white-space:nowrap;">' + escHtml(r.date) + '</td><td>' + escHtml(r.pihak || r.pembeli || '') + '</td><td>' + escHtml(r.akun) + '</td><td>' + escHtml(r.namaAkun) + '</td><td class="num">' + (r.debit ? fmtRp(r.debit) : '-') + '</td><td class="num">' + (r.credit ? fmtRp(r.credit) : '-') + '</td><td>' + escHtml(r.ket) + '</td></tr>').join('')
+            : '<tr><td colspan="8" style="text-align:center;padding:18px;color:#64748b;">Belum ada transaksi jurnal pada periode ' + escHtml(window._ACTIVE_PERIOD_LABEL_ || 'JAN-27') + ' (Simulasi Demo Tutup Buku).</td></tr>';
+          const tbl = '<table class="rpt-table rpt-table-gl"><thead><tr><th>Ref</th><th>Tanggal</th><th>Pihak</th><th>Akun</th><th>Nama Akun</th><th class="num">Debit</th><th class="num">Kredit</th><th>Keterangan</th></tr></thead><tbody>' + body + '</tbody>' +
+            '<tfoot><tr><td colspan="5">TOTAL (' + rows.length + ' baris jurnal)</td><td class="num">Rp0</td><td class="num">Rp0</td><td class="num">Var: Rp0</td></tr></tfoot></table>';
+          triggerFormalPrint('BUKU BESAR (GENERAL LEDGER)', tbl, 'Simulasi Demo • Periode ' + (window._ACTIVE_PERIOD_LABEL_ || 'JAN-27') + ' • Total baris: ' + rows.length);
+          return;
+        }
         showToast('Menyiapkan seluruh baris General Ledger untuk dicetak...', false);
         google.script.run.withSuccessHandler(res => {
           const body = (res.rows || []).map(r =>
