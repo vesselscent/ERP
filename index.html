@@ -6775,10 +6775,105 @@
       });
     }
     function saveFinance() { runAction('finBtn', 'Simpan Jurnal Pembayaran', 'submitFinanceEntry', { jenis: document.getElementById('finJenis').value, date: document.getElementById('finDate').value, debitAkun: Number(document.getElementById('finDebit').value), creditAkun: Number(document.getElementById('finCredit').value), nominal: Number(document.getElementById('finNominal').value), keterangan: document.getElementById('finKet').value }); }
-    function saveManualJournal() {
+    async function saveManualJournal() {
       const lines = [];
-      document.querySelectorAll('.ju-row').forEach(r => lines.push({ akun: Number(r.querySelector('.ju-akun').value), debit: parseJuNominal_(r.querySelector('.ju-d').value), credit: parseJuNominal_(r.querySelector('.ju-c').value), ket: String(r.querySelector('.ju-ket').value || '').trim() }));
-      runAction('juBtn', 'Posting Jurnal Umum', 'submitManualJournal', { date: document.getElementById('juDate').value, refId: document.getElementById('juRef').value, pihak: document.getElementById('juPihak').value, keterangan: document.getElementById('juPihak').value, lines: lines }, () => { document.getElementById('juLines').innerHTML = ''; addJuLine(); addJuLine(); });
+      document.querySelectorAll('.ju-row').forEach(r => {
+        lines.push({
+          akun: Number(r.querySelector('.ju-akun').value),
+          debit: parseJuNominal_(r.querySelector('.ju-d').value),
+          credit: parseJuNominal_(r.querySelector('.ju-c').value),
+          ket: String(r.querySelector('.ju-ket').value || '').trim()
+        });
+      });
+
+      const dateVal = String((document.getElementById('juDate') || {}).value || '').trim();
+      const refVal = String((document.getElementById('juRef') || {}).value || '').trim();
+      const pihakVal = String((document.getElementById('juPihak') || {}).value || '').trim();
+
+      // Jalur cepat: jika sudah login Supabase, posting langsung via RPC atomik post_manual_journal
+      const sbUrl = (localStorage.getItem('vs_sb_url_v1') || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
+      const sbKey = localStorage.getItem('vs_sb_pub_v1') || '';
+      const sbTok = sessionStorage.getItem('vs_sb_token_v1') || '';
+      const sbEmail = sessionStorage.getItem('vs_sb_email_v1') || '';
+
+      if (sbKey && sbTok) {
+        const activePeriod = (window._ACTIVE_PERIOD_LABEL_ || (document.getElementById('topPeriodBadge') && document.getElementById('topPeriodBadge').textContent) || 'DES-26').trim().toUpperCase();
+        const rpcLines = lines
+          .filter(l => l.akun > 0 && (l.debit > 0 || l.credit > 0))
+          .map(l => ({
+            account_code: String(l.akun),
+            debit: l.debit,
+            credit: l.credit,
+            description: l.ket || pihakVal || 'JURNAL MANUAL'
+          }));
+
+        if (!dateVal) {
+          showToast('Tanggal jurnal wajib diisi.', 'error');
+          return;
+        }
+        if (rpcLines.length < 2) {
+          showToast('Jurnal manual minimal harus memiliki 2 baris bernilai > 0.', 'error');
+          return;
+        }
+
+        const btn = document.getElementById('juBtn');
+        const origHtml = btn ? btn.innerHTML : '';
+        if (btn) {
+          btn.disabled = true;
+          btn.innerHTML = 'Menyimpan ke DB...';
+        }
+        try {
+          const t0 = performance.now();
+          const res = await fetch(sbUrl + '/rest/v1/rpc/post_manual_journal', {
+            method: 'POST',
+            headers: {
+              'apikey': sbKey,
+              'Authorization': 'Bearer ' + sbTok,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              p_period_code: activePeriod,
+              p_entry_date: dateVal,
+              p_ref_no: refVal || null,
+              p_header_desc: pihakVal,
+              p_lines: rpcLines,
+              p_actor: sbEmail || null
+            })
+          });
+          const ms = Math.round(performance.now() - t0);
+          const payload = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const msg = payload.message || payload.details || payload.hint || ('HTTP ' + res.status);
+            throw new Error(msg);
+          }
+
+          const fmt = n => 'Rp' + Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+          showToast('Jurnal tersimpan ke Supabase • ' + (payload.ref_no || refVal || 'SJU') + ' (' + ms + ' ms) • ' + fmt(payload.total_debit), 'success');
+
+          // Reset form & refresh cache GL
+          if (document.getElementById('juRef')) document.getElementById('juRef').value = '';
+          if (document.getElementById('juPihak')) document.getElementById('juPihak').value = '';
+          const linesEl = document.getElementById('juLines');
+          if (linesEl) { linesEl.innerHTML = ''; addJuLine(); addJuLine(); }
+          if (typeof recalcJu === 'function') recalcJu();
+          if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+          if (typeof window.vsLoadLrTrend12m_ === 'function') {
+            const lr12 = document.getElementById('acc-lr12');
+            if (lr12 && !lr12.classList.contains('hidden')) window.vsLoadLrTrend12m_();
+          }
+        } catch (err) {
+          showToast('Gagal simpan ke Supabase: ' + (err.message || err), 'error');
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml || 'Posting Jurnal Umum';
+          }
+        }
+        return;
+      }
+
+      // Fallback Google Sheets jika belum login Supabase
+      runAction('juBtn', 'Posting Jurnal Umum', 'submitManualJournal', { date: dateVal, refId: refVal, pihak: pihakVal, keterangan: pihakVal, lines: lines }, () => { document.getElementById('juLines').innerHTML = ''; addJuLine(); addJuLine(); });
     }
     function nextPeriodLabelDemo_(lbl) {
       const months = ['JAN','FEB','MAR','APR','MEI','JUN','JUL','AGU','SEP','OKT','NOV','DES'];
