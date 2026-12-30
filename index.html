@@ -1629,7 +1629,7 @@
 
       <!-- 1. DASHBOARD -->
       <section id="page-dashboard" class="page hidden space-y-5">
-        <div><h2 class="text-xl font-bold text-slate-900">Dashboard Ringkasan</h2><p class="text-xs text-slate-500">Data live Google Sheets &bull; DES-26</p></div>
+        <div><h2 class="text-xl font-bold text-slate-900">Dashboard Ringkasan</h2><p id="dashPeriodSub" class="text-xs text-slate-500">Data live Google Sheets &bull; DES-26</p></div>
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3" id="kpiGrid"></div>
         <div class="grid lg:grid-cols-2 gap-4">
           <div class="bg-white rounded-2xl border border-slate-200 p-4"><h3 class="text-sm font-bold mb-3">Performa per Owner / Mitra</h3><div id="sellerBox" class="space-y-2 text-sm"></div></div>
@@ -6751,6 +6751,7 @@
         if (tBadge) tBadge.textContent = window._ACTIVE_PERIOD_LABEL_;
         const sLabel = document.getElementById('sidePeriodLabel');
         if (sLabel) sLabel.textContent = 'Periode ' + window._ACTIVE_PERIOD_LABEL_;
+        const dSub = document.getElementById('dashPeriodSub'); if (dSub) dSub.textContent = 'Data live Google Sheets • ' + window._ACTIVE_PERIOD_LABEL_;
         if (typeof FULL_GL_CACHE !== 'undefined') {
           FULL_GL_CACHE = { rows: [], totalDebit: 0, totalCredit: 0, balanced: true };
         }
@@ -7060,6 +7061,13 @@
       const pad = n => String(n).padStart(2, '0');
       return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear() + ' • ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' WIB';
     }
+    function fmtFullPeriodLabel_(code) {
+      const c = String(code || 'DES-26').trim().toUpperCase();
+      const map = { JAN:'Januari', FEB:'Februari', MAR:'Maret', APR:'April', MEI:'Mei', JUN:'Juni', JUL:'Juli', AGU:'Agustus', SEP:'September', OKT:'Oktober', NOV:'November', DES:'Desember' };
+      const m = c.match(/^([A-Z]{3})-(\d{2})$/);
+      if (m && map[m[1]]) return map[m[1]] + ' 20' + m[2] + ' (' + c + ')';
+      return c;
+    }
     function triggerFormalPrint(title, tableHtml, noteTxt) {
       const box = document.getElementById('printReportContainer');
       const logoSrc = (typeof VS_LOGO_URI !== 'undefined') ? VS_LOGO_URI : '';
@@ -7069,7 +7077,7 @@
           '<p class="rpt-company">VESSEL SCENT</p>' +
           '<p class="rpt-tagline">CRISP &bull; INTENS &bull; LONG LASTING</p>' +
           '<p class="rpt-title">' + escHtml(title) + '</p>' +
-          '<p class="rpt-meta">Periode: Desember 2026 (DES-26) &nbsp;|&nbsp; Tanggal Cetak: ' + escHtml(fmtPrintDateNow()) + '</p>' +
+          '<p class="rpt-meta">Periode: ' + escHtml(fmtFullPeriodLabel_(window._ACTIVE_PERIOD_LABEL_ || 'DES-26')) + ' &nbsp;|&nbsp; Tanggal Cetak: ' + escHtml(fmtPrintDateNow()) + '</p>' +
         '</div>' +
         tableHtml +
         '<div class="rpt-footer">' +
@@ -7100,7 +7108,7 @@
           '<td class="num">' + f(r.nov) + '</td>' +
           '<td class="num">' + fDiff(r.diff) + '</td></tr>';
       }).join('');
-      return '<table class="rpt-table"><thead><tr><th>Uraian Akun</th><th class="num">DES-26</th><th class="num">NOV-26</th><th class="num">' + escHtml(diffHeader || 'Perubahan') + '</th></tr></thead><tbody>' + body + '</tbody></table>';
+      return '<table class="rpt-table"><thead><tr><th>Uraian Akun</th><th class="num">' + escHtml(window._ACTIVE_PERIOD_LABEL_ || 'DES-26') + '</th><th class="num">' + escHtml(window._PREV_PERIOD_LABEL_ || 'NOV-26') + '</th><th class="num">' + escHtml(diffHeader || 'Perubahan') + '</th></tr></thead><tbody>' + body + '</tbody></table>';
     }
     function printFinancialReport(type) {
       if (!APP_DATA) return showToast('Data belum selesai dimuat.', true);
@@ -10220,7 +10228,7 @@
 
       el.innerHTML =
         '<div class="space-y-3">' +
-          '<div><h3 class="text-sm font-bold text-slate-900">Catatan atas Laporan Keuangan (CaLK) &mdash; Periode DES-26</h3><p class="text-[11px] text-slate-500">Ringkasan otomatis mengacu pada pedoman penyajian laporan keuangan UMKM (SAK EMKM).</p></div>' +
+          '<div><h3 class="text-sm font-bold text-slate-900">Catatan atas Laporan Keuangan (CaLK) &mdash; Periode ' + escHtml(window._ACTIVE_PERIOD_LABEL_ || 'DES-26') + '</h3><p class="text-[11px] text-slate-500">Ringkasan otomatis mengacu pada pedoman penyajian laporan keuangan UMKM (SAK EMKM).</p></div>' +
           '<div class="kjs-no-break bg-slate-50 border rounded-xl p-3.5 space-y-1">' +
             '<p class="font-bold text-slate-900">1. Informasi Umum Entitas</p>' +
             '<p class="text-slate-600">Nama Usaha: <strong>Vessel Scent</strong> (perdagangan &amp; peracikan parfum). Mata uang pelaporan: <strong>Rupiah (IDR)</strong>. Metode pencatatan: <em>double-entry</em> berbasis spreadsheet terintegrasi Web ERP.</p>' +
