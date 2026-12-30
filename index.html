@@ -5302,6 +5302,28 @@
         '<div class="text-xs text-slate-500 pt-1">Jatuh tempo setor (jika terutang): tanggal 15 bulan berikutnya via Coretax DJP.</div>';
     }
 
+    function parseJuNominal_(raw) {
+      if (typeof raw === 'number') return isFinite(raw) ? raw : 0;
+      let s = String(raw === null || raw === undefined ? '' : raw).trim();
+      if (!s || s === '-') return 0;
+      s = s.replace(/Rp/gi, '').replace(/\s+/g, '');
+      // Jika format ribuan Indonesia: 3.820 atau 1.250.000 (titik diikuti 3 digit di akhir)
+      if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) {
+        s = s.replace(/\./g, '').replace(',', '.');
+      } else if (s.indexOf(',') > -1 && s.indexOf('.') > -1) {
+        if (s.lastIndexOf(',') > s.lastIndexOf('.')) s = s.replace(/\./g, '').replace(',', '.');
+        else s = s.replace(/,/g, '');
+      } else if (/^\d+,\d{1,2}$/.test(s)) {
+        s = s.replace(',', '.');
+      } else if (/^\d{1,3}(,\d{3})+$/.test(s)) {
+        s = s.replace(/,/g, '');
+      } else if (/^\d+\.\d{3}$/.test(s)) {
+        // Satu titik dengan tepat 3 digit di belakang (misal "3.820") dianggap ribuan Rp
+        s = s.replace('.', '');
+      }
+      const n = parseFloat(s);
+      return isFinite(n) ? n : 0;
+    }
     function addJuLine() {
       const box = document.getElementById('juLines');
       const opts = (APP_DATA ? APP_DATA.tbRows : []).map(a => '<option value="' + a.akun + '">' + a.akun + ' — ' + a.nama + '</option>').join('');
@@ -5309,8 +5331,8 @@
       div.className = 'ju-row grid grid-cols-12 gap-2 items-center p-2.5 sm:p-0 rounded-xl sm:rounded-none border border-slate-200 sm:border-0 bg-slate-50/70 sm:bg-transparent';
       div.innerHTML =
         '<select class="ju-akun col-span-12 sm:col-span-4 min-w-0 border rounded-lg px-2 py-2 sm:py-1.5 text-xs bg-white">' + opts + '</select>' +
-        '<input type="number" inputmode="numeric" oninput="recalcJu()" placeholder="Debit" class="ju-d col-span-6 sm:col-span-2 min-w-0 border rounded-lg px-2.5 py-2 sm:py-1.5 text-xs bg-white" />' +
-        '<input type="number" inputmode="numeric" oninput="recalcJu()" placeholder="Credit" class="ju-c col-span-6 sm:col-span-2 min-w-0 border rounded-lg px-2.5 py-2 sm:py-1.5 text-xs bg-white" />' +
+        '<input type="text" inputmode="decimal" oninput="recalcJu()" placeholder="Debit (cth: 3820 atau 3.820)" class="ju-d col-span-6 sm:col-span-2 min-w-0 border rounded-lg px-2.5 py-2 sm:py-1.5 text-xs bg-white" />' +
+        '<input type="text" inputmode="decimal" oninput="recalcJu()" placeholder="Credit (cth: 3820 atau 3.820)" class="ju-c col-span-6 sm:col-span-2 min-w-0 border rounded-lg px-2.5 py-2 sm:py-1.5 text-xs bg-white" />' +
         '<input type="text" placeholder="Keterangan baris (opsional)" class="ju-ket col-span-10 sm:col-span-3 min-w-0 border rounded-lg px-2.5 py-2 sm:py-1.5 text-xs bg-white" />' +
         '<button type="button" onclick="this.parentElement.remove();recalcJu();" class="col-span-2 sm:col-span-1 h-9 sm:h-auto flex items-center justify-center rounded-lg border border-rose-200 sm:border-0 bg-rose-50 sm:bg-transparent text-rose-600 font-bold text-base">&times;</button>';
       box.appendChild(div);
@@ -5321,8 +5343,8 @@
     function recalcJu() {
       let d = 0, c = 0;
       document.querySelectorAll('.ju-row').forEach(row => {
-        d += Number(row.querySelector('.ju-d').value || 0);
-        c += Number(row.querySelector('.ju-c').value || 0);
+        d += parseJuNominal_(row.querySelector('.ju-d').value);
+        c += parseJuNominal_(row.querySelector('.ju-c').value);
       });
       const diff = d - c;
       document.getElementById('juSumD').textContent = fmtRp(d);
@@ -6751,7 +6773,7 @@
     function saveFinance() { runAction('finBtn', 'Simpan Jurnal Pembayaran', 'submitFinanceEntry', { jenis: document.getElementById('finJenis').value, date: document.getElementById('finDate').value, debitAkun: Number(document.getElementById('finDebit').value), creditAkun: Number(document.getElementById('finCredit').value), nominal: Number(document.getElementById('finNominal').value), keterangan: document.getElementById('finKet').value }); }
     function saveManualJournal() {
       const lines = [];
-      document.querySelectorAll('.ju-row').forEach(r => lines.push({ akun: Number(r.querySelector('.ju-akun').value), debit: Number(r.querySelector('.ju-d').value || 0), credit: Number(r.querySelector('.ju-c').value || 0), ket: String(r.querySelector('.ju-ket').value || '').trim() }));
+      document.querySelectorAll('.ju-row').forEach(r => lines.push({ akun: Number(r.querySelector('.ju-akun').value), debit: parseJuNominal_(r.querySelector('.ju-d').value), credit: parseJuNominal_(r.querySelector('.ju-c').value), ket: String(r.querySelector('.ju-ket').value || '').trim() }));
       runAction('juBtn', 'Posting Jurnal Umum', 'submitManualJournal', { date: document.getElementById('juDate').value, refId: document.getElementById('juRef').value, pihak: document.getElementById('juPihak').value, keterangan: document.getElementById('juPihak').value, lines: lines }, () => { document.getElementById('juLines').innerHTML = ''; addJuLine(); addJuLine(); });
     }
     function nextPeriodLabelDemo_(lbl) {
