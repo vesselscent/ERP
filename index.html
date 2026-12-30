@@ -11368,6 +11368,10 @@
         renderFullGLTable(FULL_GL_CACHE, _pq || undefined);
         return;
       }
+      if (typeof window.vsIsFastModeActive_ === 'function' && window.vsIsFastModeActive_() && !isDemoMode_()) {
+        window.vsSbLoadFullGL_(container, force);
+        return;
+      }
       container.innerHTML = '<div class="py-8 text-center text-xs text-slate-500">Memuat seluruh baris General Ledger...</div>';
       google.script.run
         .withSuccessHandler(res => {
@@ -16065,9 +16069,13 @@
           ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">&#128274; CLOSED</span>'
           : '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">OPEN</span>';
         const mgrBtn = isAdmin ? '<button type="button" onclick="openPeriodMgrModal()" class="px-2.5 py-1 rounded-lg border bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-semibold">&#9881; Kelola</button>' : '';
+        const _fmOn = (typeof window.vsIsFastModeActive_ === 'function') && window.vsIsFastModeActive_();
+        const _fmBtn = '<button type="button" onclick="window.vsToggleFastMode_()" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer ' +
+          (_fmOn ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50') + '">' +
+          '&#9889; ' + (_fmOn ? 'Mode Cepat: ON' : 'Mode Cepat (DB)') + '</button>';
         document.querySelectorAll('.vs-period-bar').forEach(el => {
           el.innerHTML = '<label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">Periode' +
-            '<select onchange="switchActivePeriod_(this.value)" class="border rounded-lg px-2 py-1 text-xs font-bold bg-white text-slate-800">' + opts + '</select></label>' + badgeHtml + mgrBtn;
+            '<select onchange="switchActivePeriod_(this.value)" class="border rounded-lg px-2 py-1 text-xs font-bold bg-white text-slate-800">' + opts + '</select></label>' + badgeHtml + mgrBtn + _fmBtn;
         });
         window.applyPeriodLockUI_();
       };
@@ -16493,6 +16501,162 @@
       if (document.readyState !== 'loading') updateUIState();
       el('vsSupabaseModal').addEventListener('click', function(ev) {
         if (ev.target === el('vsSupabaseModal')) window.vsCloseSupabaseModal();
+      });
+    })();
+  </script>
+
+  <script>
+    (function() {
+      const LS_FM = 'vs_sb_fast_mode_v1';
+      const LS_URL = 'vs_sb_url_v1';
+      const LS_KEY = 'vs_sb_pub_v1';
+      const SS_TOK = 'vs_sb_token_v1';
+      const DEFAULT_SB_URL = 'https://vidmqwipgspjjbhciwdw.supabase.co';
+
+      function getCfg() {
+        return {
+          url: (localStorage.getItem(LS_URL) || DEFAULT_SB_URL).trim().replace(/\/+$/, ''),
+          key: (localStorage.getItem(LS_KEY) || '').trim(),
+          tok: (sessionStorage.getItem(SS_TOK) || '').trim()
+        };
+      }
+      function esc(s) {
+        return String(s === null || s === undefined ? '' : s)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+      function activePeriod() {
+        return String(window._ACTIVE_PERIOD_LABEL_ || 'DES-26').trim().toUpperCase();
+      }
+      window.vsIsFastModeActive_ = function() {
+        const cfg = getCfg();
+        return localStorage.getItem(LS_FM) === '1' && !!(cfg.key && cfg.tok);
+      };
+      window.vsToggleFastMode_ = function() {
+        const cfg = getCfg();
+        if (!(cfg.key && cfg.tok)) {
+          if (typeof showToast === 'function') showToast('Login Supabase dulu lewat tombol DB di kanan atas untuk mengaktifkan Mode Cepat.', false);
+          if (typeof window.vsOpenSupabaseModal === 'function') window.vsOpenSupabaseModal();
+          return;
+        }
+        const next = localStorage.getItem(LS_FM) === '1' ? '0' : '1';
+        localStorage.setItem(LS_FM, next);
+        if (typeof window.renderPeriodSwitchers_ === 'function') window.renderPeriodSwitchers_();
+        if (next === '1') {
+          if (typeof showToast === 'function') showToast('Mode Cepat Supabase AKTIF (~110ms) untuk TB, GL & Trend!', false);
+          if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+          window.vsSbLoadTBPanel_();
+          const glPanel = document.getElementById('acc-gl');
+          if (glPanel && !glPanel.classList.contains('hidden')) loadFullGLTable(true);
+        } else {
+          if (typeof showToast === 'function') showToast('Kembali ke mode Google Sheets standar.', false);
+          if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+        }
+      };
+
+      async function sbFetchJson(path) {
+        const cfg = getCfg();
+        if (!cfg.key || !cfg.tok) throw new Error('Belum login Supabase');
+        const t0 = performance.now();
+        const res = await fetch(cfg.url + path, {
+          method: 'GET',
+          headers: { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok }
+        });
+        const ms = Math.round(performance.now() - t0);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return { data: await res.json(), ms: ms };
+      }
+
+      window.vsSbLoadFullGL_ = async function(container) {
+        const period = activePeriod();
+        container.innerHTML = '<div class="py-8 text-center text-xs text-emerald-700 font-semibold">&#9889; Membaca General Ledger ' + esc(period) + ' dari Supabase...</div>';
+        try {
+          const r = await sbFetchJson(
+            '/rest/v1/general_ledger?select=entry_date,ref_no,account_code,description,debit,credit,meta,accounts(account_name)&period_code=eq.' +
+            encodeURIComponent(period) + '&order=id.asc&limit=5000'
+          );
+          let sumD = 0, sumC = 0;
+          const rows = (r.data || []).map(function(x) {
+            const d = Number(x.debit || 0);
+            const c = Number(x.credit || 0);
+            sumD += d; sumC += c;
+            return {
+              date: x.entry_date || '',
+              ref: x.ref_no || '',
+              pembeli: (x.meta && x.meta.pembeli) ? x.meta.pembeli : '',
+              akun: x.account_code || '',
+              namaAkun: (x.accounts && x.accounts.account_name) ? x.accounts.account_name : '',
+              debit: d,
+              credit: c,
+              ket: x.description || ''
+            };
+          });
+          const payload = { rows: rows, totalDebit: Math.round(sumD * 100) / 100, totalCredit: Math.round(sumC * 100) / 100 };
+          FULL_GL_CACHE = payload;
+          const _pq = window._PENDING_GL_QUERY_;
+          window._PENDING_GL_QUERY_ = '';
+          renderFullGLTable(payload, _pq || undefined);
+          if (typeof showToast === 'function') showToast('GL ' + period + ' (' + rows.length + ' baris) dimuat dari Supabase dalam ' + r.ms + ' ms!', false);
+        } catch (err) {
+          container.innerHTML = '<div class="py-6 text-center text-xs text-rose-600">Mode Cepat GL gagal (' + esc(err.message) + '). Memuat ulang dari Google Sheets...</div>';
+          localStorage.setItem(LS_FM, '0');
+          if (typeof window.renderPeriodSwitchers_ === 'function') window.renderPeriodSwitchers_();
+          setTimeout(function() { loadFullGLTable(true); }, 600);
+        }
+      };
+
+      window.vsSbLoadTBPanel_ = async function() {
+        const el = document.getElementById('acc-tb');
+        if (!el || !window.vsIsFastModeActive_()) return;
+        const period = activePeriod();
+        try {
+          const r = await sbFetchJson('/rest/v1/v_trial_balance?period_code=eq.' + encodeURIComponent(period) + '&order=account_code.asc');
+          const rows = r.data || [];
+          if (!rows.length) return;
+          let sumD = 0, sumC = 0;
+          const tbody = rows.map(function(t) {
+            const d = Number(t.total_debit || 0);
+            const c = Number(t.total_credit || 0);
+            sumD += d; sumC += c;
+            return '<tr class="hover:bg-slate-50">' +
+              '<td class="py-1.5 pr-2 font-mono font-bold">' + esc(t.account_code) + '</td>' +
+              '<td class="py-1.5 pr-2">' + esc(t.account_name) + '</td>' +
+              '<td class="py-1.5 pr-2 text-right tabular-nums">' + fmtRp(t.saldo_awal || 0) + '</td>' +
+              '<td class="py-1.5 pr-2 text-right tabular-nums">' + fmtRp(d) + '</td>' +
+              '<td class="py-1.5 pr-2 text-right tabular-nums">' + fmtRp(c) + '</td>' +
+              '<td class="py-1.5 text-right font-bold tabular-nums">' + fmtRp(t.ending_balance || 0) + '</td>' +
+            '</tr>';
+          }).join('');
+          el.innerHTML =
+            '<div class="flex flex-wrap items-center justify-between gap-2 mb-2 text-[11px]">' +
+              '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">&#9889; Supabase • ' + r.ms + ' ms (' + rows.length + ' akun)</span>' +
+              '<span class="text-slate-600">Debit: <b>' + fmtRp(sumD) + '</b> &bull; Credit: <b>' + fmtRp(sumC) + '</b> &bull; Selisih: <b class="' + (Math.abs(sumD - sumC) < 0.01 ? 'text-emerald-700' : 'text-rose-600') + '">' + fmtRp(sumD - sumC) + '</b></span>' +
+            '</div>' +
+            '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="text-slate-500 border-b"><tr>' +
+              '<th class="py-2 pr-2">Akun</th><th class="py-2 pr-2">Nama</th><th class="py-2 pr-2 text-right">Awal</th>' +
+              '<th class="py-2 pr-2 text-right">Debit</th><th class="py-2 pr-2 text-right">Credit</th><th class="py-2 text-right">Akhir</th>' +
+            '</tr></thead><tbody class="divide-y">' + tbody + '</tbody></table></div>';
+          if (typeof APP_DATA !== 'undefined' && APP_DATA) {
+            APP_DATA.tbRows = rows.map(function(t) {
+              return { akun: t.account_code, nama: t.account_name, awal: Number(t.saldo_awal || 0), debit: Number(t.total_debit || 0), credit: Number(t.total_credit || 0), akhir: Number(t.ending_balance || 0) };
+            });
+          }
+        } catch (err) {
+          if (typeof showToast === 'function') showToast('TB Supabase fallback: ' + err.message, true);
+        }
+      };
+
+      // Refresh tombol Mode Cepat setiap kali status login berubah
+      const _origOpen = window.vsOpenSupabaseModal;
+      const _origLogout = window.vsSbLogout;
+      if (typeof _origLogout === 'function') {
+        window.vsSbLogout = function() {
+          localStorage.setItem(LS_FM, '0');
+          _origLogout();
+          if (typeof window.renderPeriodSwitchers_ === 'function') window.renderPeriodSwitchers_();
+        };
+      }
+      document.addEventListener('DOMContentLoaded', function() {
+        setTimeout(function() { if (typeof window.renderPeriodSwitchers_ === 'function') window.renderPeriodSwitchers_(); }, 350);
       });
     })();
   </script>
