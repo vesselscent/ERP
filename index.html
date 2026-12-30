@@ -16412,9 +16412,9 @@
           const diff = Math.round((sumD - sumC) * 100) / 100;
           el('vsSbStatTB').textContent = r.ms + ' ms (' + rows.length + ' akun)';
           el('vsSbMsg').innerHTML = '<b>Trial Balance ' + esc(period) + '</b> • ' + r.ms + ' ms • Total Debit: ' + fmtRp(sumD) + ' • Total Credit: ' + fmtRp(sumC) + ' • Selisih: <b style="color:' + (diff === 0 ? '#059669' : '#dc2626') + ';">' + fmtRp(diff) + '</b>';
-          let h = '<table><thead><tr><th>Kode</th><th>Nama Akun</th><th>Kategori</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Saldo Akhir</th></tr></thead><tbody>';
+          let h = '<table><thead><tr><th>Kode</th><th>Nama Akun</th><th>Kategori</th><th class="num">Saldo Awal</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Saldo Akhir</th></tr></thead><tbody>';
           rows.forEach(function(x) {
-            h += '<tr><td>' + esc(x.account_code) + '</td><td>' + esc(x.account_name) + '</td><td>' + esc(x.category) + '</td><td class="num">' + fmtRp(x.total_debit) + '</td><td class="num">' + fmtRp(x.total_credit) + '</td><td class="num">' + fmtRp(x.ending_balance) + '</td></tr>';
+            h += '<tr><td>' + esc(x.account_code) + '</td><td>' + esc(x.account_name) + '</td><td>' + esc(x.category) + '</td><td class="num">' + fmtRp(x.saldo_awal || 0) + '</td><td class="num">' + fmtRp(x.total_debit) + '</td><td class="num">' + fmtRp(x.total_credit) + '</td><td class="num">' + fmtRp(x.ending_balance) + '</td></tr>';
           });
           h += '</tbody></table>';
           el('vsSbPreview').innerHTML = rows.length ? h : '<div style="padding:12px;color:#64748b;">Belum ada baris GL untuk periode ' + esc(period) + '.</div>';
