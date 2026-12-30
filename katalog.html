@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Vessel Scent — Katalog Aroma</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums lining-nums; }
+    .kat-card {
+      transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+    }
+    .kat-card:hover {
+      transform: translateY(-1px);
+      border-color: #c7d2fe;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+    }
+    #katToast {
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-28">
+  <header class="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
+    <div class="max-w-5xl mx-auto flex items-center justify-between gap-3">
+      <div>
+        <p class="text-[9px] tracking-[0.22em] uppercase text-emerald-700 font-extrabold">Vessel Scent</p>
+        <h1 class="text-sm sm:text-base font-extrabold text-slate-900 leading-tight">Katalog Aroma &amp; Pesan WhatsApp</h1>
+      </div>
+      <span id="katCountBadge" class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">Memuat...</span>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto p-4 space-y-3">
+    <section class="bg-white border border-slate-200 rounded-2xl p-3 space-y-2.5 shadow-sm">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <input type="text" id="katSearch" oninput="renderCards()" placeholder="Cari aroma (mis. Baccarat, Vanilla)..." class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        <select id="katStatus" onchange="renderCards()" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 text-xs bg-white">
+          <option value="ALL">Semua (Ready + PO)</option>
+          <option value="READY">Ready Stock Saja</option>
+          <option value="PO">PO 3 Hari Saja</option>
+        </select>
+        <select id="katCategory" onchange="renderCards()" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 text-xs bg-white">
+          <option value="ALL">Semua Kategori</option>
+        </select>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs pt-1 border-t border-slate-100">
+        <span class="font-bold text-slate-600">Pilih Ukuran:</span>
+        <select id="katMl" onchange="renderCards()" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white"></select>
+        <select id="katConc" onchange="renderCards()" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white">
+          <option value="PREMIUM">PREMIUM</option>
+          <option value="MURNI">MURNI</option>
+        </select>
+        <span id="katPriceHint" class="font-extrabold text-emerald-700 ml-auto tabular-nums"></span>
+      </div>
+    </section>
+
+    <div id="katGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+      <div class="col-span-full bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-400">Sedang memuat katalog aroma...</div>
+    </div>
+
+    <footer class="pt-3 text-center text-[10px] text-slate-400">
+      <strong class="text-emerald-700">&#9679; Ready</strong> = Siap diracik / kirim &nbsp;&bull;&nbsp;
+      <strong class="text-amber-700">PO 3 Hari</strong> = Estimasi proses 3 hari kerja &nbsp;&bull;&nbsp;
+      Vessel Scent
+    </footer>
+  </main>
+
+  <div id="katCartBar" class="hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 shadow-lg px-4 py-3" style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom));">
+    <div class="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="text-xs">
+        <span class="font-extrabold text-slate-900" id="katCartCount">0 item dipilih</span>
+        <span class="text-slate-500 ml-1 tabular-nums" id="katCartEst"></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="clearCart()" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-600">Reset</button>
+        <button type="button" onclick="sendCartWa()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">&#128172; Kirim Pesanan via WA</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="katToast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-lg"></div>
+
+  <script>
+    const KAT_WA = '<?= typeof PUBLIC_WA !== "undefined" ? PUBLIC_WA : "" ?>'.replace(/\D/g, '');
+    const AROMA_CATEGORY_MAP_ = {
+      // Fresh & Segar (15 — aquatic, citrus, green, clean/soapy/powdery fresh harian)
+      'AQUA KISS': 'Fresh & Segar',
+      'AXE ALASCA': 'Fresh & Segar',
+      'BABY LOVE': 'Fresh & Segar',
+      'CALIFORNIA BLUE': 'Fresh & Segar',
+      'CUDDLE': 'Fresh & Segar',
+      'DAVIDOV COOL WATER': 'Fresh & Segar',
+      'DAVIDOV WOMAN': 'Fresh & Segar',
+      'GIVEN SEA': 'Fresh & Segar',
+      'GREEN TEA': 'Fresh & Segar',
+      'GUCCI RUSH 2': 'Fresh & Segar',
+      'L COOL': 'Fresh & Segar',
+      'LIGHT BLUE': 'Fresh & Segar',
+      'LUX': 'Fresh & Segar',
+      'PENTENE': 'Fresh & Segar',
+      'SAKURA': 'Fresh & Segar',
+
+      // Manis & Fruity (26 — sweet, gourmand, vanilla, berry, tropical fruity, coffee)
+      'APPLE': 'Manis & Fruity',
+      'AVRIL': 'Manis & Fruity',
+      'BRITNEY FANTASY': 'Manis & Fruity',
+      'CANDY LOVE': 'Manis & Fruity',
+      'CRANBERRY': 'Manis & Fruity',
+      'ESCADA CHERRY': 'Manis & Fruity',
+      'ESCADA SEXY GRAFITY': 'Manis & Fruity',
+      'HARAJUKU': 'Manis & Fruity',
+      'HONEY BUNNY': 'Manis & Fruity',
+      'INCANTO SHINE': 'Manis & Fruity',
+      'KOPI': 'Manis & Fruity',
+      'MELON': 'Manis & Fruity',
+      'MIDNIGHT FANTASY': 'Manis & Fruity',
+      'MOON SPARKLE': 'Manis & Fruity',
+      'PEACH': 'Manis & Fruity',
+      'PINK CHIFFON': 'Manis & Fruity',
+      'PINK SUGAR': 'Manis & Fruity',
+      'PINKY': 'Manis & Fruity',
+      'STRAWBERRY': 'Manis & Fruity',
+      'SWEAT PEA': 'Manis & Fruity',
+      'TAYLOR SWIFT': 'Manis & Fruity',
+      'UTOPIA': 'Manis & Fruity',
+      'VANILLA BODY': 'Manis & Fruity',
+      'VANILLA CAKE': 'Manis & Fruity',
+      'VANILLA LACE': 'Manis & Fruity',
+      'ZARA RED VANILA': 'Manis & Fruity',
+
+      // Intimate & Floral (27 — romantic, date night, sensual, soft floral)
+      '1000 BUNGA': 'Intimate & Floral',
+      'ANGEL HEART': 'Intimate & Floral',
+      'ANGEL NOVA': 'Intimate & Floral',
+      'ANNA SUI': 'Intimate & Floral',
+      'APHRORIDE': 'Intimate & Floral',
+      'BLACK OPIUM': 'Intimate & Floral',
+      'BLOOMING FLORA': 'Intimate & Floral',
+      'BOMBSHELL': 'Intimate & Floral',
+      'CRISTINA': 'Intimate & Floral',
+      'DAISY': 'Intimate & Floral',
+      'GARDENIA': 'Intimate & Floral',
+      'LOVELY': 'Intimate & Floral',
+      'MON PARIS': 'Intimate & Floral',
+      'MON SHINE': 'Intimate & Floral',
+      'PARIS HIERESS': 'Intimate & Floral',
+      'PARIS HILTON': 'Intimate & Floral',
+      'PARIS SIREN': 'Intimate & Floral',
+      'RAPHAELLA': 'Intimate & Floral',
+      'ROMANTIC': 'Intimate & Floral',
+      'ROSE SPARKLE': 'Intimate & Floral',
+      'SCANDAL JPG': 'Intimate & Floral',
+      'SCANDALOUS': 'Intimate & Floral',
+      'SCARLET': 'Intimate & Floral',
+      'SELENA GOMES': 'Intimate & Floral',
+      'SO SEXY': 'Intimate & Floral',
+      'VIOLET BLOSSOM': 'Intimate & Floral',
+      'WONDERFUL ROSE': 'Intimate & Floral',
+
+      // Sporty & Maskulin (9 — energik, aktif, segar/spicy maskulin)
+      '9 PM REBEL': 'Sporty & Maskulin',
+      'AIGNER BLUE EMOTION': 'Sporty & Maskulin',
+      'BULGARI EXTREME': 'Sporty & Maskulin',
+      'DIOR SAUVAGE': 'Sporty & Maskulin',
+      'DUNHIL BLUE': 'Sporty & Maskulin',
+      'ELIXIR': 'Sporty & Maskulin',
+      'JAGUAR BLUE': 'Sporty & Maskulin',
+      'VERSACE EROS': 'Sporty & Maskulin',
+      'YORIS': 'Sporty & Maskulin',
+
+      // Formal & Elegan (18 — classy, office/meeting, acara resmi, luxury & niche)
+      'AIGNER POUR HOME': 'Formal & Elegan',
+      'AVENUE': 'Formal & Elegan',
+      'BACCARAT': 'Formal & Elegan',
+      'COCO MADEMOISELLE': 'Formal & Elegan',
+      'CREED AVENTUS': 'Formal & Elegan',
+      'DELYNA': 'Formal & Elegan',
+      'JLO STILL': 'Formal & Elegan',
+      'JOMALONE': 'Formal & Elegan',
+      'MAY WAY': 'Formal & Elegan',
+      'MONACO ROYAL': 'Formal & Elegan',
+      'NAGITA SLAVINA': 'Formal & Elegan',
+      'NUDE BOUQUET': 'Formal & Elegan',
+      'OLLA RAMLAN': 'Formal & Elegan',
+      'OMNIA CRYSTAL': 'Formal & Elegan',
+      'SARAH JESICA': 'Formal & Elegan',
+      'SISSI': 'Formal & Elegan',
+      'XEJOFF ERBA PURA': 'Formal & Elegan',
+      'YELLOW AMBER': 'Formal & Elegan'
+    };
+    let KAT_DATA = null;
+    let KAT_CART = [];
+    let KAT_FILTERED = [];
+    let _toastTimer = null;
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('katToast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      if (_toastTimer) clearTimeout(_toastTimer);
+      _toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+    }
+
+    function getCat(nama) {
+      return AROMA_CATEGORY_MAP_[String(nama || '').trim().toUpperCase()] || 'Pilihan Lain';
+    }
+
+    function getSelectedPrice() {
+      const ml = Number((document.getElementById('katMl') || {}).value || 30);
+      const conc = String((document.getElementById('katConc') || {}).value || 'PREMIUM');
+      const varians = (KAT_DATA && Array.isArray(KAT_DATA.varians)) ? KAT_DATA.varians : [];
+      const v = varians.find((x) => Number(x.ml) === ml) || null;
+      if (!v) return 0;
+      return conc === 'MURNI' ? Number(v.hargaMurni || v.hargaPremium || 0) : Number(v.hargaPremium || 0);
+    }
+
+    function initSelectors() {
+      const mlSel = document.getElementById('katMl');
+      const catSel = document.getElementById('katCategory');
+      const varians = (KAT_DATA && Array.isArray(KAT_DATA.varians) && KAT_DATA.varians.length)
+        ? KAT_DATA.varians
+        : [{ ml: 30, hargaPremium: 0, hargaMurni: 0 }];
+      mlSel.innerHTML = varians.map((v) => '<option value="' + Number(v.ml) + '">' + Number(v.ml) + ' ml</option>').join('');
+      if (varians.some((v) => Number(v.ml) === 30)) mlSel.value = '30';
+      if (catSel.options.length <= 1) {
+        ['Fresh & Segar', 'Manis & Fruity', 'Intimate & Floral', 'Sporty & Maskulin', 'Formal & Elegan', 'Pilihan Lain'].forEach((c) => {
+          const opt = document.createElement('option');
+          opt.value = c;
+          opt.textContent = c;
+          catSel.appendChild(opt);
+        });
+      }
+    }
+
+    function renderCards() {
+      const grid = document.getElementById('katGrid');
+      if (!grid || !KAT_DATA) return;
+      const q = String((document.getElementById('katSearch') || {}).value || '').trim().toLowerCase();
+      const st = String((document.getElementById('katStatus') || {}).value || 'ALL');
+      const kat = String((document.getElementById('katCategory') || {}).value || 'ALL');
+      const ml = Number((document.getElementById('katMl') || {}).value || 30);
+      const conc = String((document.getElementById('katConc') || {}).value || 'PREMIUM');
+      const price = getSelectedPrice();
+      const hint = document.getElementById('katPriceHint');
+      if (hint) hint.textContent = price > 0 ? ('Harga ' + ml + ' ml ' + conc + ': Rp' + price.toLocaleString('id-ID')) : '';
+
+      const all = Array.isArray(KAT_DATA.aromas) ? KAT_DATA.aromas : [];
+      const items = all.filter((a) => {
+        if (q && String(a.nama || '').toLowerCase().indexOf(q) === -1) return false;
+        if (st === 'READY' && !a.ready) return false;
+        if (st === 'PO' && a.ready) return false;
+        if (kat !== 'ALL' && getCat(a.nama) !== kat) return false;
+        return true;
+      });
+      KAT_FILTERED = items;
+      const badgeEl = document.getElementById('katCountBadge');
+      if (badgeEl) badgeEl.textContent = items.length + ' aroma';
+
+      if (!items.length) {
+        grid.innerHTML = '<div class="col-span-full bg-white border border-slate-200 rounded-2xl p-6 text-center text-xs text-slate-400">Tidak ada aroma yang cocok dengan filter.</div>';
+        return;
+      }
+      grid.innerHTML = items.map((a, idx) => {
+        const statusBadge = a.ready
+          ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold shrink-0">Ready</span>'
+          : '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold shrink-0">PO 3 Hari</span>';
+        return '<div class="kat-card bg-white border border-slate-200 rounded-2xl p-3 flex flex-col justify-between gap-2">' +
+          '<div class="flex items-start justify-between gap-2">' +
+            '<div class="min-w-0">' +
+              '<p class="text-[10px] font-semibold text-indigo-700">' + esc(getCat(a.nama)) + '</p>' +
+              '<h3 class="text-sm font-extrabold text-slate-900 truncate">' + esc(a.nama) + '</h3>' +
+            '</div>' + statusBadge +
+          '</div>' +
+          '<div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">' +
+            '<span class="text-xs font-extrabold text-slate-700 tabular-nums">' + (price > 0 ? ('Rp' + price.toLocaleString('id-ID')) : '-') + '</span>' +
+            '<div class="flex items-center gap-1.5">' +
+              '<button type="button" onclick="addByIdx(' + idx + ')" class="px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold">+ Pilih</button>' +
+              '<button type="button" onclick="orderSingleByIdx(' + idx + ')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold">Pesan WA</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    function addByIdx(idx) {
+      const a = KAT_FILTERED[idx];
+      if (!a) return;
+      const ml = Number((document.getElementById('katMl') || {}).value || 30);
+      const conc = String((document.getElementById('katConc') || {}).value || 'PREMIUM');
+      const price = getSelectedPrice();
+      KAT_CART.push({ nama: a.nama, ml: ml, conc: conc, price: price, ready: !!a.ready });
+      updateCartBar();
+      showToast('Ditambahkan: ' + a.nama);
+    }
+
+    function clearCart() {
+      KAT_CART = [];
+      updateCartBar();
+    }
+
+    function updateCartBar() {
+      const bar = document.getElementById('katCartBar');
+      const cnt = document.getElementById('katCartCount');
+      const est = document.getElementById('katCartEst');
+      if (!KAT_CART.length) { bar.classList.add('hidden'); return; }
+      bar.classList.remove('hidden');
+      const total = KAT_CART.reduce((s, it) => s + Number(it.price || 0), 0);
+      cnt.textContent = KAT_CART.length + ' item dipilih';
+      est.textContent = total > 0 ? ('• Estimasi Rp' + total.toLocaleString('id-ID')) : '';
+    }
+
+    function openWa(msg) {
+      const base = KAT_WA ? ('https://wa.me/' + KAT_WA) : 'https://wa.me/';
+      window.open(base + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
+    }
+
+    function orderSingleByIdx(idx) {
+      const a = KAT_FILTERED[idx];
+      if (!a) return;
+      const ml = Number((document.getElementById('katMl') || {}).value || 30);
+      const conc = String((document.getElementById('katConc') || {}).value || 'PREMIUM');
+      const price = getSelectedPrice();
+      const msg = 'Halo Vessel Scent, saya mau pesan:\n- ' + a.nama + ' (' + ml + ' ml ' + conc + (a.ready ? ', Ready' : ', PO 3 Hari') + ')' +
+        (price > 0 ? ' — Rp' + price.toLocaleString('id-ID') : '') + '\nMohon info ongkir & pembayarannya ya. Terima kasih!';
+      openWa(msg);
+    }
+
+    function sendCartWa() {
+      if (!KAT_CART.length) return;
+      const total = KAT_CART.reduce((s, it) => s + Number(it.price || 0), 0);
+      const lines = KAT_CART.map((it, i) => (i + 1) + '. ' + it.nama + ' (' + it.ml + ' ml ' + it.conc + (it.ready ? ', Ready' : ', PO 3 Hari') + ')' + (it.price > 0 ? ' — Rp' + it.price.toLocaleString('id-ID') : ''));
+      const msg = 'Halo Vessel Scent, saya mau pesan:\n' + lines.join('\n') +
+        (total > 0 ? ('\n\nEstimasi Total: Rp' + total.toLocaleString('id-ID')) : '') + '\nMohon info ongkir & pembayarannya ya. Terima kasih!';
+      openWa(msg);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      google.script.run
+        .withSuccessHandler((res) => {
+          KAT_DATA = res || { brandName: 'Vessel Scent', aromas: [], varians: [] };
+          initSelectors();
+          renderCards();
+        })
+        .withFailureHandler(() => {
+          const g = document.getElementById('katGrid');
+          if (g) g.innerHTML = '<div class="col-span-full bg-white border border-rose-200 rounded-2xl p-6 text-center text-xs text-rose-600">Gagal memuat katalog. Coba muat ulang halaman.</div>';
+        })
+        .getPublicCatalogData();
+    });
+  </script>
+</body>
+</html>
