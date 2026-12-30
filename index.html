@@ -11514,10 +11514,11 @@
           if (bx) items.push({ nama: bx, qty: qty });
         }
         if (catatan.indexOf('tanpa stiker') === -1 && catatan.indexOf('tanpa sticker') === -1) {
-          const stCands = /stik?er\s*co\b|sticker\s*co\b|\bcowok\b|\bpria\b/.test(catatan)
+          const pickedType = (typeof getProdStickerType === 'function') ? String(getProdStickerType(o) || '').toUpperCase() : '';
+          const stCands = (pickedType === 'CO' || /stik?er\s*co\b|sticker\s*co\b|\bcowok\b|\bpria\b/.test(catatan))
             ? ['STICKER CO', 'STIKER CO', 'STICKER']
-            : (/stik?er\s*ce\b|sticker\s*ce\b|\bcewek\b|\bwanita\b/.test(catatan)
-              ? ['STIKER CE', 'STICKER CE', 'STICKER']
+            : ((pickedType === 'CE' || /stik?er\s*ce\b|sticker\s*ce\b|\bcewek\b|\bwanita\b/.test(catatan))
+              ? ['STICKER CE', 'STIKER CE', 'STICKER']
               : ['STICKER', 'STIKER']);
           const st = findFirstStockName_(stCands);
           if (st) items.push({ nama: st, qty: qty });
