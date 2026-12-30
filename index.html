@@ -1582,7 +1582,7 @@
           <div class="flex items-center gap-2 min-w-0">
             <div class="min-w-0">
               <p id="gasActiveMenuTitle" class="text-xs font-bold text-slate-900 truncate tracking-wide">Sales (Order)</p>
-              <p class="text-[10px] text-slate-400 truncate">Periode DES-26</p>
+              <p id="sidePeriodLabel" class="text-[10px] text-slate-400 truncate">Periode DES-26</p>
             </div>
           </div>
           <button onclick="toggleSidebar(false)" class="lg:hidden p-1 text-slate-400 text-xl leading-none">&times;</button>
@@ -1622,7 +1622,7 @@
             <span>Cari menu...</span>
             <kbd class="px-1 py-0.5 rounded bg-white border border-slate-200 text-[9px] font-bold text-slate-400">Ctrl K</kbd>
           </button>
-          <span class="px-2 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold tracking-wider leading-none">DES-26</span>
+          <span id="topPeriodBadge" class="px-2 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold tracking-wider leading-none">DES-26</span>
         </div>
       </header>
       <div id="toast" onclick="this.classList.add('hidden')" title="Klik untuk menutup" class="no-print hidden fixed top-[62px] left-1/2 -translate-x-1/2 z-[260] w-[calc(100%-24px)] max-w-md px-4 py-3 rounded-xl text-sm font-semibold shadow-lg cursor-pointer"></div>
@@ -5413,7 +5413,7 @@
 
     function renderComparisonTable(rows, isMargin, diffHeader) {
       const dh = escHtml(diffHeader || (isMargin ? 'Over/Under' : 'Perubahan'));
-      return '<table class="w-full text-xs text-left"><thead class="text-slate-500 border-b"><tr><th class="py-2 pr-3">Akun</th><th class="py-2 pr-3 text-right">DES-26</th><th class="py-2 pr-3 text-right">NOV-26</th><th class="py-2 text-right">' + dh + '</th></tr></thead><tbody class="divide-y">' +
+      return '<table class="w-full text-xs text-left"><thead class="text-slate-500 border-b"><tr><th class="py-2 pr-3">Akun</th><th class="py-2 pr-3 text-right">' + escHtml(window._ACTIVE_PERIOD_LABEL_ || 'DES-26') + '</th><th class="py-2 pr-3 text-right">' + escHtml(window._PREV_PERIOD_LABEL_ || 'NOV-26') + '</th><th class="py-2 text-right">' + dh + '</th></tr></thead><tbody class="divide-y">' +
         rows.map(r => {
           const lbl = String(r.label || '');
           const fmt = v => (isMargin && lbl.includes('%')) ? (v * 100).toFixed(2) + '%' : fmtRp(v);
@@ -6741,8 +6741,18 @@
       try {
         if (!window._DEMO_ORIG_APP_DATA_) {
           window._DEMO_ORIG_APP_DATA_ = JSON.parse(JSON.stringify(APP_DATA));
+          window._DEMO_ORIG_GL_ = (typeof FULL_GL_CACHE !== 'undefined' && FULL_GL_CACHE) ? JSON.parse(JSON.stringify(FULL_GL_CACHE)) : null;
           window._DEMO_ORIG_LABEL_ = curLabel || 'DES-26';
           window._DEMO_ORIG_NEXT_ = nextLabel || 'JAN-27';
+        }
+        window._PREV_PERIOD_LABEL_ = curLabel || 'DES-26';
+        window._ACTIVE_PERIOD_LABEL_ = nextLabel || 'JAN-27';
+        const tBadge = document.getElementById('topPeriodBadge');
+        if (tBadge) tBadge.textContent = window._ACTIVE_PERIOD_LABEL_;
+        const sLabel = document.getElementById('sidePeriodLabel');
+        if (sLabel) sLabel.textContent = 'Periode ' + window._ACTIVE_PERIOD_LABEL_;
+        if (typeof FULL_GL_CACHE !== 'undefined') {
+          FULL_GL_CACHE = { rows: [], totalDebit: 0, totalCredit: 0, balanced: true };
         }
         const cl = document.getElementById('closeLabel');
         const nl = document.getElementById('rollNextLabel');
@@ -6794,6 +6804,13 @@
       const nl = document.getElementById('rollNextLabel');
       if (cl && window._DEMO_ORIG_LABEL_) cl.value = window._DEMO_ORIG_LABEL_;
       if (nl && window._DEMO_ORIG_NEXT_) nl.value = window._DEMO_ORIG_NEXT_;
+      window._ACTIVE_PERIOD_LABEL_ = window._DEMO_ORIG_LABEL_ || 'DES-26';
+      window._PREV_PERIOD_LABEL_ = 'NOV-26';
+      const tBadge = document.getElementById('topPeriodBadge');
+      if (tBadge) tBadge.textContent = window._ACTIVE_PERIOD_LABEL_;
+      const sLabel = document.getElementById('sidePeriodLabel');
+      if (sLabel) sLabel.textContent = 'Periode ' + window._ACTIVE_PERIOD_LABEL_;
+      if (window._DEMO_ORIG_GL_) { FULL_GL_CACHE = window._DEMO_ORIG_GL_; window._DEMO_ORIG_GL_ = null; }
       window._DEMO_ORIG_APP_DATA_ = null;
       const box = document.getElementById('rollResultBox');
       if (box) { box.classList.add('hidden'); box.innerHTML = ''; }
