@@ -3421,6 +3421,7 @@
         </div>
         <div class="flex flex-wrap gap-2">
           <button onclick="switchAccTab('lr')" data-acc="lr" class="acc-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white">Laba Rugi</button>
+          <button onclick="switchAccTab('lr12')" data-acc="lr12" class="acc-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border text-slate-600">LR Trend 12 Bln</button>
           <button onclick="switchAccTab('neraca')" data-acc="neraca" class="acc-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border text-slate-600">Neraca</button>
           <button onclick="switchAccTab('tb')" data-acc="tb" class="acc-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border text-slate-600">Trial Balance</button>
           <button onclick="switchAccTab('cf')" data-acc="cf" class="acc-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border text-slate-600">Arus Kas</button>
@@ -3433,6 +3434,7 @@
 
         <div class="bg-white rounded-2xl border p-4 overflow-x-auto">
           <div id="acc-lr" class="acc-panel"></div>
+          <div id="acc-lr12" class="acc-panel hidden space-y-3"></div>
           <div id="acc-neraca" class="acc-panel hidden"></div>
           <div id="acc-tb" class="acc-panel hidden"></div>
           <div id="acc-cf" class="acc-panel hidden space-y-4"></div>
@@ -4673,6 +4675,8 @@
         btn.className = btn.dataset.acc === tab ? 'acc-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white' : 'acc-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border text-slate-600';
       });
       if (tab === 'gl') loadFullGLTable();
+      if (tab === 'tb' && typeof window.vsIsFastModeActive_ === 'function' && window.vsIsFastModeActive_() && !isDemoMode_() && typeof window.vsSbLoadTBPanel_ === 'function') window.vsSbLoadTBPanel_();
+      if (tab === 'lr12' && typeof window.vsLoadLrTrend12m_ === 'function') window.vsLoadLrTrend12m_();
       if (tab === 'ju' && typeof attachSearchableSelects === 'function') setTimeout(attachSearchableSelects, 80);
     }
     let _vsToastTimer = null;
@@ -5375,7 +5379,7 @@
         const masukRp = i.masukNilai !== undefined ? i.masukNilai : (Number(i.masuk || 0) * Number(i.avg || 0));
         const keluarRp = i.keluarNilai !== undefined ? i.keluarNilai : (Number(i.keluar || 0) * Number(i.avg || 0));
         const akhirRp = i.nilai !== undefined ? i.nilai : (Number(i.stok || 0) * Number(i.avg || 0));
-        return '<tr><td class="py-1.5 pr-2 text-slate-500 whitespace-nowrap">' + i.kode + '</td><td class="py-1.5 pr-2 font-medium">' + i.nama + '</td>' +
+        return '<tr><td class="py-1.5 pr-2 whitespace-nowrap"><button type="button" onclick="window.openStockCardForItem_(\'' + escHtml(String(i.nama || '')).replace(/'/g, '\\\'') + '\')" class="text-indigo-600 hover:underline font-mono font-bold cursor-pointer" title="Lihat Kartu Stok">' + escHtml(i.kode) + '</button></td><td class="py-1.5 pr-2 font-medium"><button type="button" onclick="window.openStockCardForItem_(\'' + escHtml(String(i.nama || '')).replace(/'/g, '\\\'') + '\')" class="text-left text-indigo-700 hover:underline cursor-pointer" title="Lihat Kartu Stok">' + escHtml(i.nama) + '</button></td>' +
         '<td class="py-1.5 pr-2 text-slate-500 whitespace-nowrap">' + i.kategori + '</td>' +
         '<td class="py-1.5 pr-2 text-right text-slate-700 whitespace-nowrap">' + (i.awal !== undefined ? i.awal : 0) + subRp(awalRp) + '</td>' +
         '<td class="py-1.5 pr-2 text-right text-emerald-700 whitespace-nowrap">' + (i.masuk ? ('+' + i.masuk) : '0') + subRp(masukRp, i.masuk ? 'text-emerald-600/80' : 'text-slate-300') + '</td>' +
@@ -7852,6 +7856,7 @@
           '<th class="px-2.5 py-2 text-right whitespace-nowrap" id="bghOpsTh">Ops Ditahan</th>' +
           '<th class="px-2.5 py-2 text-right whitespace-nowrap">Laba Dibagikan</th>' +
           bghSellers.map(sn => '<th class="px-2.5 py-2 text-right whitespace-nowrap">' + escHtml(sn) + '</th>').join('') +
+          '<th class="px-2.5 py-2 text-center whitespace-nowrap">Laporan</th>' +
         '</tr>';
       } else {
         const pTh = document.getElementById('bghProdTh'); if (pTh) pTh.textContent = 'Jasa Prod. (' + prodPct + '%)';
@@ -7954,7 +7959,7 @@
             const sNom = totSeller > 0 ? Math.round(labaDibagikan * (Number(sObj.omzet || 0) / totSeller)) : 0;
             return mkCell(sObj, sNom);
           }).join('')}
-        </tr>`;
+        <td class="px-2.5 py-2 text-center whitespace-nowrap"><button type="button" onclick="window.vsPrintBagiHasilMitra_('${escHtml(row.periode)}','${escHtml(row.jatuhTempo || '-')}',${omzet},${labaBersih},${rowProdPct},${jasaProdNom},${rowOpsPct},${opsDitahanNom},${labaDibagikan})" class="px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[10px] cursor-pointer" title="Cetak Laporan Bagi Hasil Mitra">&#128424; Cetak</button></td></tr>`;
       }).join('');
     }
 
@@ -16658,6 +16663,238 @@
       document.addEventListener('DOMContentLoaded', function() {
         setTimeout(function() { if (typeof window.renderPeriodSwitchers_ === 'function') window.renderPeriodSwitchers_(); }, 350);
       });
+    })();
+  </script>
+
+  <script>
+    (function() {
+      const LS_URL = 'vs_sb_url_v1';
+      const LS_KEY = 'vs_sb_pub_v1';
+      const SS_TOK = 'vs_sb_token_v1';
+      const DEFAULT_SB_URL = 'https://vidmqwipgspjjbhciwdw.supabase.co';
+
+      function esc(s) {
+        return String(s === null || s === undefined ? '' : s)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+      function fmtRp(n) {
+        const num = Number(n) || 0;
+        const s = Math.abs(num).toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+        return (num < 0 ? '-Rp' : 'Rp') + s;
+      }
+      function activePeriod() {
+        return String(window._ACTIVE_PERIOD_LABEL_ || 'DES-26').trim().toUpperCase();
+      }
+      function getSbCfg() {
+        return {
+          url: (localStorage.getItem(LS_URL) || DEFAULT_SB_URL).trim().replace(/\/+$/, ''),
+          key: (localStorage.getItem(LS_KEY) || '').trim(),
+          tok: (sessionStorage.getItem(SS_TOK) || '').trim()
+        };
+      }
+
+      // #6: Hyperlink dari Daftar Stok -> Kartu Stok
+      window.openStockCardForItem_ = function(itemName) {
+        const target = String(itemName || '').trim();
+        if (!target) return;
+        if (typeof switchInvTab === 'function') switchInvTab('card');
+        setTimeout(function() {
+          const sel = document.getElementById('scItemSelect');
+          if (!sel) return;
+          const up = target.toUpperCase();
+          let matched = '';
+          for (let i = 0; i < sel.options.length; i++) {
+            const val = String(sel.options[i].value || '').trim();
+            const txt = String(sel.options[i].textContent || '').trim();
+            if (val.toUpperCase() === up || txt.toUpperCase() === up || txt.toUpperCase().indexOf(up) !== -1) {
+              matched = val;
+              break;
+            }
+          }
+          if (matched) sel.value = matched;
+          if (typeof loadStockCard === 'function') loadStockCard();
+        }, 60);
+      };
+
+      // #4: Submenu Laba Rugi Trend 12 Bulan (rolling M-11 s/d M)
+      function buildLocal12mFallback(endPeriod) {
+        const months = ['JAN','FEB','MAR','APR','MEI','JUN','JUL','AGU','SEP','OKT','NOV','DES'];
+        const m = String(endPeriod || 'DES-26').match(/^([A-Z]{3})-(\d{2})$/);
+        let mIdx = m ? months.indexOf(m[1]) : 11;
+        let yr = m ? (2000 + Number(m[2])) : 2026;
+        if (mIdx < 0) mIdx = 11;
+        const trendRows = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.trendRows)) ? APP_DATA.trendRows : [];
+        const out = [];
+        for (let k = 11; k >= 0; k--) {
+          const d = new Date(yr, mIdx - k, 1);
+          const pc = months[d.getMonth()] + '-' + String(d.getFullYear()).slice(-2);
+          const hit = trendRows.find(function(r) {
+            const p = String(r.periode || r.label || '').toUpperCase().replace('MAY','MEI').replace('AUG','AGU').replace('OCT','OKT').replace('DEC','DES');
+            return p.indexOf(pc) !== -1;
+          });
+          const pjl = hit ? Number(hit.penjualan || 0) : 0;
+          const hpp = hit ? Number(hit.hpp || 0) : 0;
+          const lk = hit ? Number(hit.labaKotor || (pjl - hpp)) : 0;
+          const bops = hit ? Number(hit.bebanOps || hit.bebanOperasional || 0) : 0;
+          const pl = hit ? Number(hit.pendLain || 0) : 0;
+          const bl = hit ? Number(hit.bebanLain || 0) : 0;
+          const lb = hit ? Number(hit.labaBersih || (lk - bops + pl - bl)) : 0;
+          out.push({
+            period_code: pc,
+            month_label: pc,
+            penjualan: pjl,
+            hpp: hpp,
+            laba_kotor: lk,
+            margin_pct: pjl > 0 ? Math.round((lk / pjl) * 10000) / 100 : 0,
+            beban_operasional: bops,
+            pendapatan_lain: pl,
+            beban_lain: bl,
+            laba_bersih: lb,
+            source_type: hit ? 'LOCAL' : 'EMPTY'
+          });
+        }
+        return out;
+      }
+
+      window.vsLoadLrTrend12m_ = async function() {
+        const box = document.getElementById('acc-lr12');
+        if (!box) return;
+        const period = activePeriod();
+        box.innerHTML = '<div class="py-6 text-center text-xs text-slate-500">Memuat Laba Rugi Trend 12 Bulan s/d ' + esc(period) + '...</div>';
+        let rows = [];
+        let srcLabel = 'Lokal';
+        let msTxt = '';
+        const cfg = getSbCfg();
+        if (cfg.key && cfg.tok) {
+          try {
+            const t0 = performance.now();
+            const res = await fetch(cfg.url + '/rest/v1/rpc/get_lr_trend_12m', {
+              method: 'POST',
+              headers: {
+                'apikey': cfg.key,
+                'Authorization': 'Bearer ' + cfg.tok,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({ p_end_period: period })
+            });
+            const ms = Math.round(performance.now() - t0);
+            if (res.ok) {
+              rows = await res.json();
+              srcLabel = 'Supabase';
+              msTxt = ' • ' + ms + ' ms';
+            }
+          } catch (e) {}
+        }
+        if (!rows || !rows.length) {
+          rows = buildLocal12mFallback(period);
+        }
+
+        const firstP = rows.length ? rows[0].period_code : '';
+        const lastP = rows.length ? rows[rows.length - 1].period_code : period;
+        const totSum = function(k) { return rows.reduce(function(a, x) { return a + Number(x[k] || 0); }, 0); };
+        const tPjl = totSum('penjualan');
+        const tLk = totSum('laba_kotor');
+        const tMargin = tPjl > 0 ? ((tLk / tPjl) * 100).toFixed(1) : '0.0';
+
+        const mkRow = function(label, key, bold, isPct) {
+          const cls = bold ? 'bg-slate-50 font-bold' : '';
+          const total = isPct ? (tMargin + '%') : fmtRp(totSum(key));
+          return '<tr class="' + cls + '">' +
+            '<td class="py-1.5 px-2 sticky left-0 bg-white font-semibold whitespace-nowrap border-r">' + esc(label) + '</td>' +
+            rows.map(function(x) {
+              const v = isPct ? (Number(x.margin_pct || 0).toFixed(1) + '%') : fmtRp(x[key] || 0);
+              return '<td class="py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap ' + (Number(x[key] || 0) === 0 && !isPct ? 'text-slate-300' : '') + '">' + v + '</td>';
+            }).join('') +
+            '<td class="py-1.5 px-2 text-right font-mono font-bold bg-indigo-50/50 border-l whitespace-nowrap">' + total + '</td>' +
+          '</tr>';
+        };
+
+        box.innerHTML =
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<div>' +
+              '<h3 class="text-sm font-bold text-slate-900">Laba Rugi Trend 12 Bulan (' + esc(firstP) + ' &ndash; ' + esc(lastP) + ')</h3>' +
+              '<p class="text-[11px] text-slate-500">Rolling otomatis mengikuti periode aktif (<b>' + esc(period) + '</b>) &bull; Sumber: <b class="text-emerald-700">' + esc(srcLabel + msTxt) + '</b></p>' +
+            '</div>' +
+            '<button type="button" onclick="window.vsLoadLrTrend12m_()" class="px-3 py-1.5 rounded-lg border bg-white hover:bg-slate-50 text-xs font-semibold">&#8635; Refresh</button>' +
+          '</div>' +
+          '<div class="overflow-x-auto rounded-xl border border-slate-200">' +
+            '<table class="w-full text-[11px] text-left">' +
+              '<thead class="bg-slate-100 text-slate-600 border-b"><tr>' +
+                '<th class="py-2 px-2 sticky left-0 bg-slate-100 border-r whitespace-nowrap">Pos Laba Rugi</th>' +
+                rows.map(function(x) { return '<th class="py-2 px-2 text-right whitespace-nowrap">' + esc(x.period_code) + '</th>'; }).join('') +
+                '<th class="py-2 px-2 text-right bg-indigo-100/70 border-l whitespace-nowrap">TOTAL 12 BLN</th>' +
+              '</tr></thead>' +
+              '<tbody class="divide-y">' +
+                mkRow('Penjualan', 'penjualan', false, false) +
+                mkRow('HPP', 'hpp', false, false) +
+                mkRow('Laba Kotor', 'laba_kotor', true, false) +
+                mkRow('Margin Kotor (%)', 'margin_pct', false, true) +
+                mkRow('Beban Operasional', 'beban_operasional', false, false) +
+                mkRow('Pendapatan Lain-lain', 'pendapatan_lain', false, false) +
+                mkRow('Beban Lain-lain', 'beban_lain', false, false) +
+                mkRow('Laba Bersih', 'laba_bersih', true, false) +
+              '</tbody>' +
+            '</table>' +
+          '</div>';
+      };
+
+      // #5: Cetak Laporan Bagi Hasil Mitra (A4 Siap Kirim PDF)
+      window.vsPrintBagiHasilMitra_ = function(periode, jatuhTempo, omzet, labaBersih, prodPct, jasaProdNom, opsPct, opsDitahanNom, labaDibagikan) {
+        const ps = (typeof APP_DATA !== 'undefined' && APP_DATA && APP_DATA.paySchedule) ? APP_DATA.paySchedule : {};
+        const sched = Array.isArray(ps.schedule) ? ps.schedule : [];
+        const hit = sched.find(function(r) { return String(r.periode) === String(periode); }) || {};
+        const sellers = (Array.isArray(hit.sellers) && hit.sellers.length) ? hit.sellers : [hit.novi, hit.maulidya].filter(Boolean);
+        const totalSellerOmzet = sellers.reduce(function(a, s) { return a + Number((s && s.omzet) || 0); }, 0) || omzet || 1;
+
+        const logoTag = (typeof VS_LOGO_URI !== 'undefined' && VS_LOGO_URI)
+          ? '<img src="' + VS_LOGO_URI + '" style="height:40px;width:40px;object-fit:contain;border-radius:8px;" alt="Vessel Scent" />'
+          : '';
+
+        const mitraRows = sellers.map(function(s) {
+          const sOm = Number(s.omzet || 0);
+          const porsi = totalSellerOmzet > 0 ? (sOm / totalSellerOmzet) : 0;
+          const hak = Math.round(labaDibagikan * porsi);
+          const st = s.paid ? 'LUNAS' : 'TERJADWAL';
+          return '<tr>' +
+            '<td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;">' + esc(s.nama || 'Mitra') + '</td>' +
+            '<td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;">' + fmtRp(sOm) + '</td>' +
+            '<td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;">' + (porsi * 100).toFixed(1) + '%</td>' +
+            '<td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;color:#065f46;">' + fmtRp(hak) + '</td>' +
+            '<td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:center;">' + st + '</td>' +
+          '</tr>';
+        }).join('');
+
+        const docHtml = '<!doctype html><html><head><meta charset="utf-8"><title>Laporan Bagi Hasil - ' + esc(periode) + '</title>' +
+          '<style>body{font-family:Inter,Arial,sans-serif;color:#0f172a;margin:28px;font-size:12px;}h1{font-size:18px;margin:0;}table{width:100%;border-collapse:collapse;margin-top:12px;}th{background:#f1f5f9;padding:8px 10px;text-align:left;font-size:11px;border-bottom:2px solid #cbd5e1;}.num{text-align:right;}.box{border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-top:14px;background:#f8fafc;}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;}@media print{.no-print{display:none;}body{margin:16px;}}</style>' +
+          '</head><body>' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #0f172a;padding-bottom:12px;">' +
+            '<div style="display:flex;align-items:center;gap:12px;">' + logoTag +
+              '<div><h1>VESSEL SCENT</h1><div style="font-size:11px;color:#475569;">Laporan Bagi Hasil Kemitraan &bull; Resmi</div></div>' +
+            '</div>' +
+            '<div style="text-align:right;"><div style="font-weight:800;font-size:13px;">Periode Laba: ' + esc(periode) + '</div><div style="font-size:11px;color:#475569;">Jadwal Pencairan: ' + esc(jatuhTempo) + '</div></div>' +
+          '</div>' +
+          '<div class="box"><div class="grid">' +
+            '<div><span style="color:#64748b;">Total Omzet Periode</span><div style="font-weight:800;font-size:14px;">' + fmtRp(omzet) + '</div></div>' +
+            '<div><span style="color:#64748b;">Laba Bersih Sebelum Bagi Hasil</span><div style="font-weight:800;font-size:14px;">' + fmtRp(labaBersih) + '</div></div>' +
+            '<div><span style="color:#64748b;">Jasa Produksi (' + prodPct + '%)</span><div style="font-weight:700;">- ' + fmtRp(jasaProdNom) + '</div></div>' +
+            '<div><span style="color:#64748b;">Operasional Ditahan (' + opsPct + '%)</span><div style="font-weight:700;">- ' + fmtRp(opsDitahanNom) + '</div></div>' +
+          '</div><div style="margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e1;display:flex;justify-content:space-between;font-size:14px;font-weight:800;">' +
+            '<span>Total Laba Dibagikan ke Mitra</span><span style="color:#065f46;">' + fmtRp(labaDibagikan) + '</span>' +
+          '</div></div>' +
+          '<h3 style="margin-top:18px;font-size:13px;">Rincian Hak Bagi Hasil per Mitra</h3>' +
+          '<table><thead><tr><th>Nama Mitra</th><th class="num">Omzet Mitra</th><th class="num">Porsi (%)</th><th class="num">Hak Bagi Hasil</th><th style="text-align:center;">Status</th></tr></thead><tbody>' +
+            (mitraRows || '<tr><td colspan="5" style="padding:12px;text-align:center;color:#64748b;">Belum ada data mitra pada periode ini.</td></tr>') +
+          '</tbody></table>' +
+          '<div style="margin-top:26px;font-size:10px;color:#64748b;">Dokumen ini dihasilkan otomatis oleh sistem Vessel Scent ERP. Pencairan mengikuti jadwal +3 bulan setelah tutup buku sesuai ketentuan kemitraan.</div>' +
+          '<div class="no-print" style="margin-top:18px;text-align:right;"><button onclick="window.print()" style="background:#059669;color:#fff;border:none;border-radius:8px;padding:8px 16px;font-weight:700;cursor:pointer;">Cetak / Simpan PDF</button></div>' +
+          '</body></html>';
+
+        const w = window.open('', '_blank', 'width=820,height=640');
+        if (!w) { alert('Izinkan popup browser untuk mencetak laporan.'); return; }
+        w.document.open();
+        w.document.write(docHtml);
+        w.document.close();
+      };
     })();
   </script>
 </body>
