@@ -6758,14 +6758,14 @@
         const nl = document.getElementById('rollNextLabel');
         if (cl) cl.value = nextLabel;
         if (nl) nl.value = nextPeriodLabelDemo_(nextLabel);
-        if (APP_DATA && Array.isArray(APP_DATA.labaRugi)) {
-          APP_DATA.labaRugi = APP_DATA.labaRugi.map(r => {
+        if (APP_DATA && Array.isArray(APP_DATA.lrRows)) {
+          APP_DATA.lrRows = APP_DATA.lrRows.map(r => {
             const oldDes = Number(r.des || 0);
             return Object.assign({}, r, { nov: oldDes, des: 0, diff: -oldDes });
           });
         }
-        if (APP_DATA && Array.isArray(APP_DATA.neraca)) {
-          APP_DATA.neraca = APP_DATA.neraca.map(r => {
+        if (APP_DATA && Array.isArray(APP_DATA.neracaRows)) {
+          APP_DATA.neracaRows = APP_DATA.neracaRows.map(r => {
             const lbl = String(r.label || '').toUpperCase();
             const oldDes = Number(r.des || 0);
             let newDes = oldDes;
@@ -6826,8 +6826,8 @@
         const isYearEnd = Boolean((document.getElementById('rollYearEnd') || {}).checked);
         if (!(await vsConfirm('[SIMULASI DEMO] Jalankan simulasi Tutup Buku ' + curLabel + ' → ' + nextLabel + '? (Tidak membuat file baru & tidak mengubah data asli)'))) return;
         const box = document.getElementById('rollResultBox');
-        const lrRows = (APP_DATA && Array.isArray(APP_DATA.labaRugi)) ? APP_DATA.labaRugi : [];
-        const nrRows = (APP_DATA && Array.isArray(APP_DATA.neraca)) ? APP_DATA.neraca : [];
+        const lrRows = (APP_DATA && Array.isArray(APP_DATA.lrRows)) ? APP_DATA.lrRows : [];
+        const nrRows = (APP_DATA && Array.isArray(APP_DATA.neracaRows)) ? APP_DATA.neracaRows : [];
         const assets = (APP_DATA && Array.isArray(APP_DATA.assets)) ? APP_DATA.assets : [];
         const findVal = (arr, re) => {
           const hit = arr.find(r => re.test(String(r.label || '')));
