@@ -16427,9 +16427,7 @@
           : '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">OPEN</span>';
         const mgrBtn = isAdmin ? '<button type="button" onclick="openPeriodMgrModal()" class="px-2.5 py-1 rounded-lg border bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-semibold">&#9881; Kelola</button>' : '';
         const _fmOn = (typeof window.vsIsFastModeActive_ === 'function') && window.vsIsFastModeActive_();
-        const _fmBtn = '<button type="button" onclick="window.vsToggleFastMode_()" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer ' +
-          (_fmOn ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50') + '">' +
-          '&#9889; ' + (_fmOn ? 'Mode Cepat: ON' : 'Mode Cepat (DB)') + '</button>';
+        const _fmBtn = ''; // Mode Cepat dihapus: otomatis pakai Supabase DB saat login
         document.querySelectorAll('.vs-period-bar').forEach(el => {
           el.innerHTML = '<label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">Periode' +
             '<select onchange="switchActivePeriod_(this.value)" class="border rounded-lg px-2 py-1 text-xs font-bold bg-white text-slate-800">' + opts + '</select></label>' + badgeHtml + mgrBtn + _fmBtn;
@@ -16900,10 +16898,7 @@
       function activePeriod() {
         return String(window._ACTIVE_PERIOD_LABEL_ || 'DES-26').trim().toUpperCase();
       }
-      window.vsIsFastModeActive_ = function() {
-        const cfg = getCfg();
-        return localStorage.getItem(LS_FM) === '1' && !!(cfg.key && cfg.tok);
-      };
+      window.vsIsFastModeActive_ = function() { return Boolean(localStorage.getItem('vs_sb_pub_v1') && sessionStorage.getItem('vs_sb_token_v1')); };
       window.vsToggleFastMode_ = function() {
         const cfg = getCfg();
         if (!(cfg.key && cfg.tok)) {
@@ -17458,6 +17453,132 @@
           '<button type="button" id="vsCloseSbBtn" onclick="window.vsClosePeriodSb_()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">&#128274; Tutup Buku &amp; Rollover (DB)</button>';
         const host = nl.closest('.bg-white') || nl.parentElement;
         if (host) host.appendChild(wrap);
+      }
+
+      // 1b. Patch saveOrder agar ikut posting atomik ke Supabase post_order_atomic (sesuai rumus exact Code.gs)
+      const _origSaveOrder = window.saveOrder;
+      if (typeof _origSaveOrder === 'function' && !window._vsOrderPatched_) {
+        window._vsOrderPatched_ = true;
+        window.saveOrder = async function() {
+          const cfg = getCfg();
+          if (cfg.key && cfg.tok) {
+            const isCustomBottle = Boolean((document.getElementById('isCustomBottle') || {}).checked);
+            const isRefill = Boolean((document.getElementById('isRefill') || {}).checked);
+            const isShipping = Boolean((document.getElementById('isShipping') || {}).checked);
+            const isReseller = Boolean((document.getElementById('isReseller') || {}).checked);
+            const dateVal = String((document.getElementById('orderDate') || {}).value || '').trim() || null;
+            const penjual = String((document.getElementById('penjual') || {}).value || '').trim();
+            const pembeli = String((document.getElementById('pembeli') || {}).value || '').trim();
+            const pembayaran = String((document.getElementById('pembayaran') || {}).value || 'BELUM BAYAR').trim();
+            const catatan = String((document.getElementById('catatan') || {}).value || '').trim();
+            const shippingFee = isShipping ? Math.max(0, Number((document.getElementById('shippingFee') || {}).value || 0)) : 0;
+
+            if (!pembeli) return showToast('Nama pembeli wajib diisi.', true);
+            if (!penjual) return showToast('Penjual wajib dipilih.', true);
+
+            const items = (typeof ORDER_CART !== 'undefined' && ORDER_CART.length > 0)
+              ? ORDER_CART.slice()
+              : [{
+                  deskripsi: String((document.getElementById('deskripsi') || {}).value || '').trim().toUpperCase(),
+                  consentrate: String((document.getElementById('consentrate') || {}).value || 'PREMIUM').trim().toUpperCase(),
+                  ml: Number((document.getElementById('ml') || {}).value || 30),
+                  qty: Math.max(1, Number((document.getElementById('qty') || {}).value || 1)),
+                  isRefill: isRefill,
+                  isCustomBottle: isCustomBottle,
+                  customBottleFee: isCustomBottle ? Math.max(0, Number((document.getElementById('customBottleFee') || {}).value || 0)) : 0,
+                  refillDiscount: isRefill ? Math.max(0, Number((document.getElementById('refillDiscount') || {}).value || 0)) : 0,
+                }];
+
+            if (!items[0] || !items[0].deskripsi) return showToast('Nama aroma wajib diisi.', true);
+
+            const period = activePeriod();
+            const isBonus = pembayaran === 'BONUS';
+            const debitAcc = pembayaran === 'ShopeePay' ? '112010' : '112021';
+            const postedNos = [];
+
+            const btn = document.getElementById('submitBtn');
+            const origHtml = btn ? btn.innerHTML : '';
+            if (btn) { btn.disabled = true; btn.innerHTML = 'Menyimpan ke DB...'; }
+            try {
+              for (let idx = 0; idx < items.length; idx++) {
+                const it = items[idx];
+                const desk = String(it.deskripsi || '').trim().toUpperCase();
+                const cons = String(it.consentrate || 'PREMIUM').trim().toUpperCase();
+                const ml = Number(it.ml || 30);
+                const qty = Math.max(1, Number(it.qty || 1));
+                const cbFee = it.isCustomBottle ? Math.max(0, Number(it.customBottleFee || 0)) : 0;
+                const refUnit = it.isRefill ? Math.max(0, Number(it.refillDiscount || 0)) : 0;
+                const baseUnit = (typeof getUnitPrice === 'function') ? Number(getUnitPrice(ml, cons) || 0) : 0;
+                const hargaKotor = isBonus ? 0 : (baseUnit + cbFee) * qty;
+                const diskRefill = (!isBonus && it.isRefill) ? refUnit * qty : 0;
+                const diskReseller = (!isBonus && isReseller) ? Math.round(Math.max(0, hargaKotor - diskRefill) * 0.1) : 0;
+                const totalDiskon = diskRefill + diskReseller;
+                const ongkir = (idx === 0) ? shippingFee : 0;
+                const totalDiterima = isBonus ? 0 : (hargaKotor - totalDiskon + ongkir);
+
+                // Rumus BOM exact sesuai Code.gs (disimpan ke bom_json, dipotong saat produksi selesai)
+                const bibitQty = (cons === 'PREMIUM' ? ml * 0.65 : ml) * qty;
+                const absQty = (cons === 'PREMIUM' ? ml * 0.35 : 0) * qty;
+                const botolQty = it.isRefill ? 0 : qty;
+                const bomMeta = [
+                  { sku: desk, qty: bibitQty, role: 'BIBIT' },
+                  { sku: 'ABSOLUT', qty: absQty, role: 'ABSOLUT' },
+                  { sku: 'BOTOL ' + ml + ' ML', qty: botolQty, role: 'BOTOL' }
+                ].filter(b => b.qty > 0);
+
+                // Rumus GL exact sesuai Code.gs submitOrder
+                const gl = [];
+                if (!isBonus && totalDiterima > 0) {
+                  gl.push({ account_code: debitAcc, debit: totalDiterima, credit: 0, description: 'Penjualan ' + desk + ' ' + ml + 'ml (' + penjual + ')' });
+                  if (totalDiskon > 0) gl.push({ account_code: '510031', debit: totalDiskon, credit: 0, description: 'Diskon ' + desk });
+                  if (ongkir > 0) gl.push({ account_code: '510020', debit: 0, credit: ongkir, description: 'Ongkir ' + pembeli });
+                  gl.push({ account_code: '300000', debit: 0, credit: hargaKotor, description: 'Penjualan ' + desk + ' ' + ml + 'ml (' + penjual + ')' });
+                }
+
+                const r = await window.vsSbCallRpc_('post_order_atomic', {
+                  p_order: {
+                    period_code: period,
+                    order_no: '',
+                    order_date: dateVal,
+                    mitra_asal: penjual,
+                    customer_name: pembeli,
+                    product_name: desk,
+                    variant: cons,
+                    size_ml: ml + 'ml',
+                    qty: qty,
+                    unit_price: baseUnit + cbFee,
+                    discount: totalDiskon,
+                    shipping_cost: ongkir,
+                    total_amount: totalDiterima,
+                    hpp_total: 0,
+                    status: 'PRODUKSI',
+                    notes: catatan
+                  },
+                  p_bom_lines: [],
+                  p_gl_lines: gl,
+                  p_fg_deduct: null,
+                  p_actor: cfg.email
+                });
+                postedNos.push(r.data.order_no);
+              }
+
+              showToast('Order tersimpan ke Supabase: ' + postedNos.join(', ') + ' (' + items.length + ' item).', false);
+              if (typeof ORDER_CART !== 'undefined') { ORDER_CART = []; if (typeof renderOrderCart === 'function') renderOrderCart(); }
+              if (document.getElementById('pembeli')) document.getElementById('pembeli').value = '';
+              if (document.getElementById('deskripsi')) document.getElementById('deskripsi').value = '';
+              if (document.getElementById('catatan')) document.getElementById('catatan').value = '';
+              if (document.getElementById('qty')) document.getElementById('qty').value = 1;
+              if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+              return;
+            } catch (err) {
+              showToast('Gagal simpan order ke Supabase: ' + (err.message || err), true);
+              return;
+            } finally {
+              if (btn) { btn.disabled = false; btn.innerHTML = origHtml || 'Simpan Order & Jurnal Otomatis'; }
+            }
+          }
+          return _origSaveOrder.apply(this, arguments);
+        };
       }
 
       // 2. Patch saveStockAdjust agar ikut simpan atomik ke Supabase bila sudah login DB
