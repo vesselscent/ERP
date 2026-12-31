@@ -1497,6 +1497,47 @@
 
     .tbl-filter-bar, .tbl-filter-row { display: none !important; }
 </style>
+
+  <script>
+    (function() {
+      const KEYS = ['vs_sb_token_v1', 'vs_sb_refresh_v1', 'vs_sb_email_v1'];
+      // Pulihkan sesi DB dari localStorage ke sessionStorage saat halaman dibuka (login cukup 1x per perangkat)
+      KEYS.forEach(k => {
+        if (!sessionStorage.getItem(k)) {
+          const saved = localStorage.getItem(k);
+          if (saved) sessionStorage.setItem(k, saved);
+        }
+      });
+      // Sinkronkan setiap penyimpanan token/refresh/email ke localStorage agar permanen
+      const _origSet = Storage.prototype.setItem;
+      const _origRem = Storage.prototype.removeItem;
+      Storage.prototype.setItem = function(k, v) {
+        _origSet.call(this, k, v);
+        if (this === sessionStorage && KEYS.indexOf(k) !== -1) {
+          try { _origSet.call(localStorage, k, v); } catch (_) {}
+          syncMobDot();
+        }
+      };
+      Storage.prototype.removeItem = function(k) {
+        _origRem.call(this, k);
+        if (this === sessionStorage && KEYS.indexOf(k) !== -1) {
+          try { _origRem.call(localStorage, k); } catch (_) {}
+          syncMobDot();
+        }
+      };
+      function syncMobDot() {
+        const connected = Boolean(sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1'));
+        const col = connected ? '#10b981' : '#94a3b8';
+        const dm = document.getElementById('vsSbDotMob');
+        const dd = document.getElementById('vsSbDot');
+        if (dm) dm.style.background = col;
+        if (dd) dd.style.background = col;
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncMobDot);
+      else syncMobDot();
+      setInterval(syncMobDot, 2000);
+    })();
+  </script>
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen">
   <div id="vsTopLoader" aria-hidden="true"></div>
@@ -1519,6 +1560,7 @@
       <span id="vsMobOrderBadge" class="hidden px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold leading-none"></span>
       <span id="vsDemoBadgeMob" class="hidden px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold leading-none">DEMO</span>
       <span id="balanceBadgeMob" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 leading-none">...</span>
+      <button type="button" id="vsSbOpenBtnMob" onclick="window.vsOpenSupabaseModal()" title="Login &amp; Koneksi Supabase DB" class="px-2 py-1 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700 text-[10px] font-bold leading-none flex items-center gap-1 shrink-0"><span id="vsSbDotMob" style="display:inline-block;width:6px;height:6px;border-radius:9999px;background:#94a3b8;"></span>DB</button>
     </div>
   </div>
 
