@@ -17944,6 +17944,31 @@
         return sessionStorage.getItem('vs_sb_email_v1') || localStorage.getItem('vs_sb_email_v1') || 'web-user';
       }
 
+      window.vsBuildOrderBomLinesForRpc_ = function(orderNo) {
+        const no = parseInt(String(orderNo || '').replace(/[^0-9]/g, ''), 10) || 0;
+        if (!no || typeof APP_DATA === 'undefined' || !APP_DATA) return [];
+        const lists = [APP_DATA.allOrders, APP_DATA.recentOrders, APP_DATA.orders].filter(Array.isArray);
+        let ord = null;
+        for (const arr of lists) {
+          ord = arr.find(o => Number(o.no || 0) === no);
+          if (ord) break;
+        }
+        if (!ord) return [];
+        // 1. Jika ada custom racikan tersimpan (CUSTOM_PROD_RATIOS), pakai daftar bahan custom tsb
+        const cr = (typeof CUSTOM_PROD_RATIOS !== 'undefined' && CUSTOM_PROD_RATIOS && CUSTOM_PROD_RATIOS[no]) ? CUSTOM_PROD_RATIOS[no] : null;
+        if (cr && Array.isArray(cr.items) && cr.items.length) {
+          return cr.items.map(it => ({ sku: String(it.nama || it.sku || '').trim(), qty: Number(it.qty || 0) })).filter(x => x.sku && x.qty > 0);
+        }
+        if (cr && Array.isArray(cr.bom) && cr.bom.length) {
+          return cr.bom.map(it => ({ sku: String(it.nama || it.sku || '').trim(), qty: Number(it.qty || 0) })).filter(x => x.sku && x.qty > 0);
+        }
+        // 2. Gunakan buildDefaultOrderBom_ (sudah mendukung CO/CE, Mix 70/30, dan Refill tanpa botol/box/stiker)
+        if (typeof buildDefaultOrderBom_ === 'function') {
+          const def = buildDefaultOrderBom_(ord) || [];
+          return def.map(it => ({ sku: String(it.nama || it.sku || '').trim(), qty: Number(it.qty || 0) })).filter(x => x.sku && x.qty > 0);
+        }
+        return [];
+      };
       // 1. Sudah Diantar / Batal Antar
       const _origShip = window.setOrderShippedStatus;
       if (typeof _origShip === 'function' && !window._vsShipPatched_) {
@@ -18306,10 +18331,11 @@
             const p = activePeriod();
             const act = actor();
             if (done) {
+              const _bomLines = (typeof window.vsBuildOrderBomLinesForRpc_ === 'function') ? window.vsBuildOrderBomLinesForRpc_(orderNo) : [];
               const r = await window.vsSbCallRpc_('complete_production_order', {
                 p_period_code: p,
                 p_order_no: '#' + orderNo,
-                p_bom_lines: [],
+                p_bom_lines: _bomLines,
                 p_actor: act
               });
               syncProdStateLocal(orderNo, { done: true, status: 'SELESAI PRODUKSI' });
@@ -18350,7 +18376,9 @@
             const p = activePeriod(), act = actor();
             const t0 = performance.now();
             await Promise.all(nos.map(n => window.vsSbCallRpc_('complete_production_order', {
-              p_period_code: p, p_order_no: '#' + n, p_bom_lines: [], p_actor: act
+              p_period_code: p, p_order_no: '#' + n,
+              p_bom_lines: (typeof window.vsBuildOrderBomLinesForRpc_ === 'function') ? window.vsBuildOrderBomLinesForRpc_(n) : [],
+              p_actor: act
             }).then(() => syncProdStateLocal(n, { done: true, status: 'SELESAI PRODUKSI' }))));
             const ms = Math.round(performance.now() - t0);
             if (typeof clearProdSelection === 'function') clearProdSelection();
@@ -18866,6 +18894,7 @@
           const res = _origRenderData.apply(this, arguments);
           try { window.vsMergeSbOrdersIntoAppData_(); } catch (_) {}
           try { if (typeof window.vsRefreshDashboardOrdersKpi_ === 'function') window.vsRefreshDashboardOrdersKpi_(); } catch (_) {}
+          try { if (typeof window.vsSyncDashboardKpiFromTb_ === 'function') window.vsSyncDashboardKpiFromTb_(); } catch (_) {}
           try { if (typeof window.vsMergeSbPurchasesIntoAppData_ === 'function') window.vsMergeSbPurchasesIntoAppData_(); } catch (_) {}
           return res;
         };
@@ -18909,16 +18938,223 @@
         });
         if (added > 0 && typeof renderPurListTable === 'function') renderPurListTable();
       };
+      window.vsSyncDashboardKpiFromTb_ = function(tbRows) {
+        const rows = Array.isArray(tbRows) ? tbRows : (Array.isArray(window._SB_TB_CACHE_) ? window._SB_TB_CACHE_ : []);
+        if (!rows.length) return;
+        const byCode = {};
+        let pjl = 0, hpp = 0, bbn = 0, pl = 0, bl = 0, sumD = 0, sumC = 0;
+        let alat = 0, diskBeli = 0;
+        rows.forEach(x => {
+          const code = String(x.account_code || '').trim();
+          const v = Number(x.ending_balance || 0);
+          byCode[code] = v;
+          sumD += Number(x.total_debit || 0);
+          sumC += Number(x.total_credit || 0);
+          const cat = String(x.category || '').toUpperCase();
+          const nm = String(x.account_name || '').toUpperCase();
+          if (cat === 'PENDAPATAN') pjl += v;
+          else if (cat === 'HPP') hpp += v;
+          else if (cat === 'BEBAN') bbn += v;
+          else if (cat === 'LAINNYA') { if (x.normal_balance === 'K') pl += v; else bl += v; }
+          if (code === '610021' || nm.indexOf('DISKON PEMBELIAN') !== -1) diskBeli += Math.abs(v);
+          if (nm.indexOf('ALAT PERLENGKAPAN') !== -1 && nm.indexOf('AKUM') === -1) alat += v;
+        });
+        const lk = pjl - hpp;
+        const lb = lk - bbn + pl - bl;
+        const marginPct = pjl > 0 ? ((lk / pjl) * 100).toFixed(1) : '0.0';
+        const shopee = byCode['112010'] || 0;
+        const seabank = byCode['112001'] || 0;
+        const piutang = byCode['112021'] || 0;
+        const spay = Math.abs(byCode['212010'] || 0);
+        const persediaan = byCode['110000'] || 0;
+
+        const sbOrds = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.allOrders)) ? APP_DATA.allOrders : [];
+        const ordCnt = sbOrds.length || ((Array.isArray(window._SB_ORDERS_CACHE_) ? window._SB_ORDERS_CACHE_.length : 0));
+        const sbPurs = Array.isArray(window._SB_PURCHASES_CACHE_) ? window._SB_PURCHASES_CACHE_ : [];
+        const totBeli = sbPurs.filter(x => String(x.status || '').toUpperCase() !== 'VOID').reduce((a, x) => a + Number(x.total_amount || 0), 0);
+        const alertCnt = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.alertList)) ? APP_DATA.alertList.length : '-';
+        const susut = (typeof APP_DATA !== 'undefined' && APP_DATA && APP_DATA.assetDepTotal) ? fmtRp(APP_DATA.assetDepTotal) + '/bln' : 'Supabase';
+
+        const grid = document.getElementById('kpiGrid');
+        if (grid) {
+          grid.innerHTML = [
+            ['Penjualan', fmtRp(pjl), ordCnt + ' order • DB'],
+            ['Laba Kotor', fmtRp(lk), 'Margin ' + marginPct + '%'],
+            ['Laba Bersih', fmtRp(lb), 'Beban ' + fmtRp(bbn)],
+            ['Total Pembelian', fmtRp(totBeli), 'Diskon ' + fmtRp(diskBeli)],
+            ['ShopeePay', fmtRp(shopee), 'SeaBank ' + fmtRp(seabank)],
+            ['Piutang', fmtRp(piutang), 'SPayLater ' + fmtRp(spay)],
+            ['Persediaan', fmtRp(persediaan), alertCnt + ' non-AMAN'],
+            ['Alat Perlengkapan', fmtRp(alat), 'Susut ' + susut],
+          ].map(c => '<div class="bg-white rounded-2xl border p-3.5"><p class="text-[11px] text-slate-500">' + c[0] + '</p><p class="text-base font-bold mt-0.5">' + c[1] + '</p><p class="text-[11px] text-slate-500 mt-0.5">' + c[2] + '</p></div>').join('');
+        }
+        const kasBox = document.getElementById('kasBox');
+        if (kasBox) {
+          const varTb = Math.round((sumD - sumC) * 100) / 100;
+          kasBox.innerHTML = [['Selisih TB (DB)', fmtRp(varTb)], ['Selisih GL (DB)', fmtRp(varTb)], ['Sumber Data', 'Supabase Live']]
+            .map(r => '<div class="flex justify-between py-1.5 border-b last:border-0"><span class="text-slate-600">' + r[0] + '</span><b>' + r[1] + '</b></div>').join('');
+        }
+      };
+      window.vsMergeSbAssetsIntoAppData_ = function(sbRows) {
+        try {
+          const rows = Array.isArray(sbRows) ? sbRows : (window._SB_ASSETS_CACHE_ || []);
+          window._SB_ASSETS_CACHE_ = rows;
+          if (!window.APP_DATA) window.APP_DATA = {};
+          const list = rows.map(r => {
+            const masa = Number(r.masa || 12);
+            const terpakai = Number(r.terpakai || 0);
+            const perolehan = Number(r.perolehan || 0);
+            const isDisposed = Boolean(r.is_disposed) || /^DIJUAL|^DIHAPUS/i.test(String(r.status || ''));
+            const sisa = isDisposed ? 0 : Math.max(0, masa - terpakai);
+            const perbulan = masa > 0 ? perolehan / masa : 0;
+            const akumulasi = isDisposed ? perolehan : Math.min(perolehan, perbulan * terpakai);
+            const sisaManfaat = isDisposed ? 0 : Math.max(0, perolehan - akumulasi);
+            const depDes = (!isDisposed && sisa > 0 && sisaManfaat > 0) ? Math.min(perbulan, sisaManfaat) : 0;
+            const status = r.status || (sisa > 0 && sisaManfaat > 0 ? 'AKTIF' : 'HABIS');
+            return {
+              kode: String(r.kode || ''),
+              supplier: String(r.supplier || ''),
+              deskripsi: String(r.deskripsi || ''),
+              akun: Number(r.akun_code || 120001),
+              namaAkun: String(r.nama_akun || 'ALAT PERLENGKAPAN'),
+              noInvoice: String(r.no_invoice || ''),
+              qty: Number(r.qty || 1),
+              masa: masa,
+              terpakai: terpakai,
+              sisa: sisa,
+              perolehan: perolehan,
+              perbulan: perbulan,
+              akumulasi: akumulasi,
+              sisaManfaat: sisaManfaat,
+              depDes: depDes,
+              status: status,
+              isDisposed: isDisposed,
+              disposedDate: r.disposed_date || '',
+              disposedReason: r.disposed_reason || '',
+              disposedValue: Number(r.disposed_value || 0)
+            };
+          });
+          window.APP_DATA.assetList = list;
+          const totalDep = list.reduce((s, a) => s + (a.depDes || 0), 0);
+          window.APP_DATA.assetDepTotal = totalDep;
+          const totalBuku = list.reduce((s, a) => s + (a.sisaManfaat || 0), 0);
+          if (typeof renderAssetListTable === 'function') renderAssetListTable();
+          if (typeof renderAssetDisposalTable === 'function') renderAssetDisposalTable();
+          const closeDepEl = document.getElementById('closeDepAmt');
+          if (closeDepEl && typeof fmtRp === 'function') closeDepEl.textContent = fmtRp(totalDep);
+          const cardsEl = document.getElementById('assetCards');
+          if (cardsEl && typeof fmtRp === 'function') {
+            cardsEl.innerHTML = [
+              ['Nilai Buku Alat Perlengkapan', fmtRp(totalBuku)],
+              ['Penyusutan/Bulan Aktif', fmtRp(totalDep)]
+            ].map(c => '<div class="bg-white rounded-2xl border p-4"><p class="text-xs text-slate-500">' + c[0] + '</p><p class="text-lg font-bold mt-1">' + c[1] + '</p></div>').join('');
+          }
+          const activeAssets = list.filter(a => a.sisa > 0 && a.sisaManfaat > 0 && a.depDes > 0);
+          const depBtn = document.getElementById('astDepBtn');
+          const depPrev = document.getElementById('astDepPreview');
+          if (depBtn && depPrev && typeof fmtRp === 'function') {
+            if (activeAssets.length > 0) {
+              depBtn.disabled = false;
+              depPrev.innerHTML = '<div class="font-bold text-slate-800 mb-1">Aset aktif yang akan disusutkan (' + activeAssets.length + ' item — Total ' + fmtRp(totalDep) + '):</div>' +
+                activeAssets.map(a => '<div class="flex justify-between"><span><span class="font-mono font-semibold">' + escHtml(a.kode) + '</span> — ' + escHtml(a.deskripsi) + ' <span class="text-slate-400">(sisa ' + a.sisa + ' bln, nilai buku ' + fmtRp(a.sisaManfaat) + ')</span></span><b class="text-emerald-700">' + fmtRp(a.depDes) + '</b></div>').join('');
+            } else {
+              depBtn.disabled = true;
+              depPrev.innerHTML = '<span class="text-slate-500">Semua aset sudah habis disusutkan (tidak ada aset dengan nilai buku &gt; 0).</span>';
+            }
+          }
+        } catch (err) { console.warn('[vsMergeSbAssets]', err); }
+      };
+
+      window.vsRefreshSbMasterData_ = async function(scope) {
+        const cfg = sbCfg();
+        if (!cfg.ready) return;
+        const headers = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
+        if (!window.APP_DATA) window.APP_DATA = {};
+        try {
+          if (scope === 'akun') {
+            const res = await fetch(cfg.url + '/rest/v1/accounts?select=account_code,account_name,category,normal_balance,is_active&order=account_code.asc', { headers });
+            if (res.ok) {
+              const rows = await res.json();
+              if (Array.isArray(rows)) {
+                window.APP_DATA.akunList = rows.map(r => ({
+                  kode: isNaN(Number(r.account_code)) ? r.account_code : Number(r.account_code),
+                  nama: r.account_name,
+                  kategori: r.category === 'KEWAJIBAN' ? 'LIABILITAS' : r.category,
+                  normal: r.normal_balance,
+                  status: r.is_active ? 'AKTIF' : 'NONAKTIF'
+                }));
+                if (typeof renderAkunTable === 'function') renderAkunTable();
+              }
+            }
+          } else if (scope === 'kategori') {
+            const res = await fetch(cfg.url + '/rest/v1/item_categories?select=nama&order=nama.asc', { headers });
+            if (res.ok) {
+              const rows = await res.json();
+              if (Array.isArray(rows)) {
+                window.APP_DATA.kategoriList = rows.map(r => r.nama);
+                if (typeof renderKategoriTable === 'function') renderKategoriTable();
+              }
+            }
+          } else if (scope === 'varian') {
+            const res = await fetch(cfg.url + '/rest/v1/product_variants?select=ml,harga_premium,harga_murni&order=ml.asc', { headers });
+            if (res.ok) {
+              const rows = await res.json();
+              if (Array.isArray(rows)) {
+                window.APP_DATA.varianList = rows.map(r => ({
+                  ml: Number(r.ml),
+                  hargaPremium: Number(r.harga_premium),
+                  hargaMurni: Number(r.harga_murni)
+                }));
+                if (typeof renderVarianTable === 'function') renderVarianTable();
+              }
+            }
+          } else if (scope === 'periods') {
+            const res = await fetch(cfg.url + '/rest/v1/periods?select=period_code,status&order=period_code.asc', { headers });
+            if (res.ok) {
+              const rows = await res.json();
+              if (Array.isArray(rows)) {
+                window.APP_DATA.lockedPeriods = rows.filter(r => r.status === 'CLOSED').map(r => r.period_code);
+                if (typeof renderAuditAndLockPanel === 'function') renderAuditAndLockPanel();
+              }
+            }
+          }
+        } catch (err) { console.warn('[vsRefreshSbMasterData]', err); }
+      };
+
+      window.vsRefreshSbAssets_ = async function(refreshTb) {
+        const cfg = sbCfg();
+        if (!cfg.ready) return;
+        const headers = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
+        try {
+          const jobs = [fetch(cfg.url + '/rest/v1/assets?select=*&order=kode.asc', { headers })];
+          if (refreshTb) jobs.push(fetch(cfg.url + '/rest/v1/v_trial_balance?period_code=eq.' + encodeURIComponent(activePeriod()) + '&order=account_code.asc', { headers }));
+          const results = await Promise.all(jobs);
+          if (results[0] && results[0].ok) {
+            const rows = await results[0].json();
+            if (Array.isArray(rows)) window.vsMergeSbAssetsIntoAppData_(rows);
+          }
+          if (refreshTb && results[1] && results[1].ok) {
+            const tbRows = await results[1].json();
+            if (Array.isArray(tbRows) && tbRows.length && typeof window.vsSyncDashboardKpiFromTb_ === 'function') {
+              window._SB_TB_CACHE_ = tbRows;
+              window.vsSyncDashboardKpiFromTb_(tbRows);
+            }
+          }
+        } catch (err) { console.warn('[vsRefreshSbAssets]', err); }
+      };
+
       window.vsHydrateFastFromSupabase_ = async function() {
         const cfg = sbCfg();
         if (!cfg.ready) return;
         const headers = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
         const period = activePeriod();
         try {
-          const [invRes, ordRes, purRes] = await Promise.all([
+          const [invRes, ordRes, purRes, tbRes, astRes] = await Promise.all([
             fetch(cfg.url + '/rest/v1/inventory_items?select=sku,item_name,category,unit,stock_qty,avg_cost&is_active=eq.true&order=item_name.asc', { headers }),
             fetch(cfg.url + '/rest/v1/orders?select=order_no,order_date,mitra_asal,mitra_tujuan,customer_name,product_name,variant,size_ml,qty,unit_price,discount,shipping_cost,total_amount,hpp_total,status,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers }),
-            fetch(cfg.url + '/rest/v1/purchases?select=purchase_no,purchase_date,supplier_name,payment_method,subtotal,discount,shipping_cost,total_amount,notes,status&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers })
+            fetch(cfg.url + '/rest/v1/purchases?select=purchase_no,purchase_date,supplier_name,payment_method,subtotal,discount,shipping_cost,total_amount,notes,status&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers }),
+            fetch(cfg.url + '/rest/v1/v_trial_balance?period_code=eq.' + encodeURIComponent(period) + '&order=account_code.asc', { headers }),
+            fetch(cfg.url + '/rest/v1/assets?select=*&order=kode.asc', { headers }).catch(() => null)
           ]);
           if (invRes.ok) {
             const inv = await invRes.json();
@@ -18982,6 +19218,19 @@
             if (Array.isArray(purs) && purs.length) {
               window._SB_PURCHASES_CACHE_ = purs;
               if (typeof window.vsMergeSbPurchasesIntoAppData_ === 'function') window.vsMergeSbPurchasesIntoAppData_();
+            }
+          }
+          if (tbRes && tbRes.ok) {
+            const tbRows = await tbRes.json();
+            if (Array.isArray(tbRows) && tbRows.length) {
+              window._SB_TB_CACHE_ = tbRows;
+              if (typeof window.vsSyncDashboardKpiFromTb_ === 'function') window.vsSyncDashboardKpiFromTb_(tbRows);
+            }
+          }
+          if (astRes && astRes.ok) {
+            const astRows = await astRes.json();
+            if (Array.isArray(astRows) && astRows.length && typeof window.vsMergeSbAssetsIntoAppData_ === 'function') {
+              window.vsMergeSbAssetsIntoAppData_(astRows);
             }
           }
           // Sembunyikan spinner "Memuat data..." segera setelah dropdown terisi dari Supabase
@@ -19230,6 +19479,230 @@
             return { ok: true, message: rows.length + ' baris pembelian dihapus dari Supabase.' };
           }
 
+          case 'saveMitra': {
+            const idNum = Number(pl.id || 0) || null;
+            const r = await window.vsSbCallRpc_('save_mitra', {
+              p_id: idNum,
+              p_nama: String(pl.nama || ''),
+              p_ktp: String(pl.ktp || ''),
+              p_wa: String(pl.wa || ''),
+              p_alamat: String(pl.alamat || ''),
+              p_tgl_gabung: pl.tglGabung || new Date().toISOString().slice(0, 10),
+              p_pihak_pertama: String(pl.pihakPertama || 'Riyan'),
+              p_modal_awal: Number(pl.modalAwal || 2500000),
+              p_rekening: String(pl.rekening || ''),
+              p_status: String(pl.status || 'CALON MITRA'),
+              p_catatan: String(pl.catatan || '')
+            });
+            return { ok: true, message: 'Data mitra ' + (pl.nama || '') + ' tersimpan di Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'deleteMitra': {
+            const idNum = Number(payload || 0);
+            if (!idNum) return null;
+            const r = await window.vsSbCallRpc_('delete_mitra', { p_id: idNum });
+            return { ok: true, message: 'Data mitra dihapus dari Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'addTeamMember': {
+            const nm = String(payload || '').trim();
+            if (!nm) return null;
+            const r = await window.vsSbCallRpc_('add_team_member', { p_nama: nm });
+            return { ok: true, message: 'Tim ' + nm + ' ditambahkan ke Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'deleteTeamMember': {
+            const nm = String(payload || '').trim();
+            if (!nm) return null;
+            const r = await window.vsSbCallRpc_('delete_team_member', { p_nama: nm });
+            return { ok: true, message: 'Tim ' + nm + ' dihapus dari Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'saveTeamBrand': {
+            const nm = String(pl.nama || '').trim();
+            if (!nm) return null;
+            const r = await window.vsSbCallRpc_('save_team_brand', {
+              p_nama: nm,
+              p_brand_name: String(pl.brandName || ''),
+              p_logo_data: String(pl.logoData || '')
+            });
+            return { ok: true, message: 'Branding ' + nm + ' tersimpan di Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'submitAssetPurchase': {
+            const r = await window.vsSbCallRpc_('submit_asset_purchase', {
+              p_period_code: activePeriod(),
+              p_date: pl.date || new Date().toISOString().slice(0, 10),
+              p_supplier: String(pl.supplier || ''),
+              p_deskripsi: String(pl.deskripsi || ''),
+              p_kode_barang: String(pl.kodeBarang || ''),
+              p_akun: String(pl.akun || '120001'),
+              p_nama_akun: String(pl.namaAkun || 'ALAT PERLENGKAPAN'),
+              p_no_invoice: String(pl.noInvoice || ''),
+              p_sumber_dana: String(pl.sumberDana || '112010'),
+              p_qty: Number(pl.qty || 1),
+              p_masa: Number(pl.masa || 12),
+              p_terpakai: Number(pl.terpakai || 0),
+              p_perolehan: Number(pl.perolehan || 0)
+            });
+            if (typeof window.vsRefreshSbAssets_ === 'function') await window.vsRefreshSbAssets_(true);
+            return { ok: true, message: (r.data && r.data.message) || ('Aset berhasil disimpan ke Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'registerAssetFromPurchase': {
+            const r = await window.vsSbCallRpc_('register_asset_from_purchase', {
+              p_supplier: String(pl.supplier || ''),
+              p_deskripsi: String(pl.deskripsi || ''),
+              p_kode_barang: String(pl.kodeBarang || ''),
+              p_akun: String(pl.akun || '120001'),
+              p_nama_akun: String(pl.namaAkun || 'ALAT PERLENGKAPAN'),
+              p_no_invoice: String(pl.noInvoice || ''),
+              p_qty: Number(pl.qty || 1),
+              p_masa: Number(pl.masa || 12),
+              p_terpakai: Number(pl.terpakai || 0),
+              p_perolehan: Number(pl.perolehan || 0)
+            });
+            if (typeof window.vsRefreshSbAssets_ === 'function') await window.vsRefreshSbAssets_(false);
+            return { ok: true, message: (r.data && r.data.message) || ('Aset berhasil didaftarkan ke Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'updateAssetRow': {
+            const r = await window.vsSbCallRpc_('update_asset_row', {
+              p_kode: String(pl.kode || ''),
+              p_supplier: String(pl.supplier || ''),
+              p_deskripsi: String(pl.deskripsi || ''),
+              p_akun: String(pl.akun || '120001'),
+              p_nama_akun: String(pl.namaAkun || 'ALAT PERLENGKAPAN'),
+              p_no_invoice: String(pl.noInvoice || ''),
+              p_qty: Number(pl.qty || 1),
+              p_masa: Number(pl.masa || 12),
+              p_terpakai: Number(pl.terpakai || 0),
+              p_perolehan: Number(pl.perolehan || 0)
+            });
+            if (typeof window.vsRefreshSbAssets_ === 'function') await window.vsRefreshSbAssets_(false);
+            return { ok: true, message: (r.data && r.data.message) || ('Aset diperbarui di Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'deleteAssetRow': {
+            const kodeVal = String((payload && typeof payload === 'object') ? (payload.kode || '') : (payload || '')).trim();
+            if (!kodeVal) return null;
+            const r = await window.vsSbCallRpc_('delete_asset_row', { p_kode: kodeVal });
+            if (typeof window.vsRefreshSbAssets_ === 'function') await window.vsRefreshSbAssets_(false);
+            return { ok: true, message: (r.data && r.data.message) || ('Aset dihapus dari Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'disposeAsset': {
+            const r = await window.vsSbCallRpc_('dispose_asset', {
+              p_period_code: activePeriod(),
+              p_kode: String(pl.kode || ''),
+              p_date: pl.date || new Date().toISOString().slice(0, 10),
+              p_jenis: String(pl.jenis || 'RUSAK'),
+              p_nilai_jual: Number(pl.nilaiJual || 0),
+              p_akun_kas: String(pl.akunKas || 'SeaBank'),
+              p_alasan: String(pl.alasan || '')
+            });
+            if (typeof window.vsRefreshSbAssets_ === 'function') await window.vsRefreshSbAssets_(true);
+            return { ok: true, message: (r.data && r.data.message) || ('Pelepasan aset tersimpan di Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'postAutoDepreciation': {
+            const r = await window.vsSbCallRpc_('post_auto_depreciation', {
+              p_period_code: activePeriod(),
+              p_date: pl.date || new Date().toISOString().slice(0, 10)
+            });
+            if (typeof window.vsRefreshSbAssets_ === 'function') await window.vsRefreshSbAssets_(true);
+            return { ok: true, message: (r.data && r.data.message) || ('Penyusutan otomatis tersimpan di Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'saveAkun': {
+            const r = await window.vsSbCallRpc_('save_akun', {
+              p_kode: String(pl.kode || ''),
+              p_nama: String(pl.nama || ''),
+              p_kategori: String(pl.kategori || 'BEBAN'),
+              p_normal: String(pl.normal || 'D'),
+              p_status: String(pl.status || 'AKTIF')
+            });
+            if (typeof window.vsRefreshSbMasterData_ === 'function') await window.vsRefreshSbMasterData_('akun');
+            return { ok: true, message: (r.data && r.data.message) || ('Akun tersimpan di Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'deleteAkun': {
+            const kodeVal = String((payload && typeof payload === 'object') ? (payload.kode || '') : (payload || '')).trim();
+            if (!kodeVal) return null;
+            const r = await window.vsSbCallRpc_('delete_akun', { p_kode: kodeVal });
+            if (typeof window.vsRefreshSbMasterData_ === 'function') await window.vsRefreshSbMasterData_('akun');
+            return { ok: true, message: (r.data && r.data.message) || ('Akun dihapus dari Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'saveKategoriItem': {
+            const nm = String(pl.nama || payload || '').trim();
+            if (!nm) return null;
+            const r = await window.vsSbCallRpc_('save_kategori_item', { p_nama: nm });
+            if (typeof window.vsRefreshSbMasterData_ === 'function') await window.vsRefreshSbMasterData_('kategori');
+            return { ok: true, message: (r.data && r.data.message) || ('Kategori tersimpan di Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'deleteKategoriItem': {
+            const nm = String((payload && typeof payload === 'object') ? (payload.nama || '') : (payload || '')).trim();
+            if (!nm) return null;
+            const r = await window.vsSbCallRpc_('delete_kategori_item', { p_nama: nm });
+            if (typeof window.vsRefreshSbMasterData_ === 'function') await window.vsRefreshSbMasterData_('kategori');
+            return { ok: true, message: (r.data && r.data.message) || ('Kategori dihapus dari Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'saveVarian': {
+            const r = await window.vsSbCallRpc_('save_varian', {
+              p_ml: Number(pl.ml || 0),
+              p_harga_premium: Number(pl.hargaPremium || 0),
+              p_harga_murni: Number(pl.hargaMurni || pl.hargaPremium || 0)
+            });
+            if (typeof window.vsRefreshSbMasterData_ === 'function') await window.vsRefreshSbMasterData_('varian');
+            return { ok: true, message: (r.data && r.data.message) || ('Varian tersimpan di Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'deleteVarian': {
+            const mlVal = Number((payload && typeof payload === 'object') ? (payload.ml || 0) : (payload || 0));
+            if (!mlVal) return null;
+            const r = await window.vsSbCallRpc_('delete_varian', { p_ml: mlVal });
+            if (typeof window.vsRefreshSbMasterData_ === 'function') await window.vsRefreshSbMasterData_('varian');
+            return { ok: true, message: (r.data && r.data.message) || ('Varian dihapus dari Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'saveBagiHasilPolicy': {
+            const r = await window.vsSbCallRpc_('save_bagi_hasil_policy', {
+              p_periode: String(pl.periode || 'DEFAULT'),
+              p_prod_pct: Number(pl.prodPct || 0),
+              p_ops_pct: Number(pl.opsPct || 0),
+              p_reset: Boolean(pl.reset)
+            });
+            return { ok: true, message: (r.data && r.data.message) || ('Kebijakan bagi hasil tersimpan di Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'togglePeriodLock': {
+            const r = await window.vsSbCallRpc_('toggle_period_lock', {
+              p_periode: String(pl.periode || activePeriod()),
+              p_lock: Boolean(pl.lock)
+            });
+            if (typeof window.vsRefreshSbMasterData_ === 'function') await window.vsRefreshSbMasterData_('periods');
+            return { ok: true, message: (r.data && r.data.message) || ('Status periode diperbarui di Supabase (' + r.ms + ' ms).'), rpc: r.data };
+          }
+
+          case 'addReseller': {
+            const r = await window.vsSbCallRpc_('add_reseller', {
+              p_penjual: String(pl.penjual || ''),
+              p_nama: String(pl.nama || '')
+            });
+            return { ok: true, message: 'Reseller ' + (pl.nama || '') + ' tersimpan di Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'deleteReseller': {
+            const r = await window.vsSbCallRpc_('delete_reseller', {
+              p_penjual: String(pl.penjual || ''),
+              p_nama: String(pl.nama || '')
+            });
+            return { ok: true, message: 'Reseller ' + (pl.nama || '') + ' dihapus dari Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
           case 'recordPayroll': {
             const r = await window.vsSbCallRpc_('record_payroll_entry', {
               p_period_code: p,
@@ -19323,7 +19796,7 @@
             await Promise.all(nos.map(no => window.vsSbCallRpc_('complete_production_order', {
               p_period_code: p,
               p_order_no: '#' + String(no).replace(/^#/, ''),
-              p_bom_lines: [],
+              p_bom_lines: (typeof window.vsBuildOrderBomLinesForRpc_ === 'function') ? window.vsBuildOrderBomLinesForRpc_(no) : [],
               p_actor: act
             })));
             return { ok: true, message: nos.length + ' order selesai produksi di Supabase.' };
@@ -19362,7 +19835,9 @@
           'deletePurchaseRow', 'deletePurchaseRowsBatch', 'recordPayroll',
           'recordTaxPayment', 'payBagiHasil', 'recordCadanganBarangRusak',
           'completeFgRequest', 'deleteFgRequest', 'setOrdersShippedBatch',
-          'completeProductionBatch', 'addFinishedGoodsStock', 'adjustFinishedGoods'
+          'completeProductionBatch', 'addFinishedGoodsStock', 'adjustFinishedGoods', 'saveMitra', 'deleteMitra', 'addTeamMember', 'deleteTeamMember', 'saveTeamBrand', 'addReseller', 'deleteReseller',
+          'submitAssetPurchase', 'registerAssetFromPurchase', 'updateAssetRow', 'deleteAssetRow', 'disposeAsset', 'postAutoDepreciation',
+          'saveAkun', 'deleteAkun', 'saveKategoriItem', 'deleteKategoriItem', 'saveVarian', 'deleteVarian', 'saveBagiHasilPolicy', 'togglePeriodLock'
         ]);
         if (!mapped.has(fn)) {
           return _origRunAction(btnId, idle, fn, payload, onOk);
