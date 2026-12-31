@@ -19066,6 +19066,81 @@
             return { ok: true, message: 'Pelunasan ' + invs.length + ' hutang tersimpan di Supabase (' + r.ms + ' ms).', rpc: r.data };
           }
 
+          case 'updateOrder': {
+            const no = Number(pl.no || 0);
+            if (!no) return null;
+            const sbUrl = (localStorage.getItem('vs_sb_url_v1') || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
+            const sbKey = localStorage.getItem('vs_sb_pub_v1') || '';
+            const sbTok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
+            if (!sbKey || !sbTok) return null;
+            const qty = Math.max(1, Number(pl.qty || 1));
+            const kotor = Number(pl.hargaKotor || 0);
+            const disc = Number(pl.diskon || 0);
+            const ongkir = Number(pl.ongkir || 0);
+            const tot = Math.max(0, kotor - disc + ongkir);
+            const patchBody = {
+              order_date: pl.date || new Date().toISOString().slice(0, 10),
+              mitra_asal: String(pl.penjual || ''),
+              customer_name: String(pl.pembeli || ''),
+              product_name: String(pl.deskripsi || ''),
+              variant: String(pl.consentrate || 'PREMIUM'),
+              size_ml: Number(pl.ml || 30) + 'ml',
+              qty: qty,
+              unit_price: Math.round((kotor / qty) * 100) / 100,
+              discount: disc,
+              shipping_cost: ongkir,
+              total_amount: tot,
+              notes: String(pl.catatan || '')
+            };
+            const hdrs = {
+              'apikey': sbKey,
+              'Authorization': 'Bearer ' + sbTok,
+              'Content-Type': 'application/json',
+              'Prefer': 'return=representation'
+            };
+            const t0 = performance.now();
+            let resp = await fetch(sbUrl + '/rest/v1/orders?period_code=eq.' + encodeURIComponent(p) + '&order_no=eq.' + encodeURIComponent('#' + no), {
+              method: 'PATCH', headers: hdrs, body: JSON.stringify(patchBody)
+            });
+            let rows = resp.ok ? await resp.json() : [];
+            if (!resp.ok || !Array.isArray(rows) || !rows.length) {
+              resp = await fetch(sbUrl + '/rest/v1/orders?period_code=eq.' + encodeURIComponent(p) + '&order_no=eq.' + encodeURIComponent(String(no)), {
+                method: 'PATCH', headers: hdrs, body: JSON.stringify(patchBody)
+              });
+              rows = resp.ok ? await resp.json() : [];
+            }
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            if (!Array.isArray(rows) || !rows.length) return null;
+            const ms = Math.round(performance.now() - t0);
+            const _dp = String(patchBody.order_date || '').split('-');
+            const _dtDisp = (_dp.length === 3) ? (_dp[2] + '/' + _dp[1] + '/' + _dp[0]) : patchBody.order_date;
+            if (typeof APP_DATA !== 'undefined' && APP_DATA) {
+              ['allOrders', 'recentOrders', 'orders'].forEach(k => {
+                if (!Array.isArray(APP_DATA[k])) return;
+                const hit = APP_DATA[k].find(x => Number(x.no || 0) === no);
+                if (hit) {
+                  hit.date = _dtDisp;
+                  hit.penjual = patchBody.mitra_asal;
+                  hit.pembeli = patchBody.customer_name;
+                  hit.pembayaran = String(pl.pembayaran || hit.pembayaran || 'BELUM BAYAR');
+                  hit.deskripsi = patchBody.product_name;
+                  hit.consentrate = patchBody.variant;
+                  hit.ml = Number(pl.ml || hit.ml || 30);
+                  hit.qty = qty;
+                  hit.hargaKotor = kotor;
+                  hit.diskon = disc;
+                  hit.ongkir = ongkir;
+                  hit.total = tot;
+                  hit.totalDiterima = tot;
+                  hit.catatan = patchBody.notes;
+                }
+              });
+            }
+            if (typeof renderSalesListTable === 'function') renderSalesListTable();
+            if (typeof renderProdListTable === 'function') renderProdListTable();
+            return { ok: true, message: 'Order #' + no + ' berhasil diperbarui di Supabase (' + ms + ' ms).' };
+          }
+
           case 'deleteOrder': {
             const no = String(payload || '').replace(/^#/, '');
             if (!no) return null;
@@ -19227,7 +19302,7 @@
 
         const mapped = new Set([
           'submitBatchOpname', 'settleReceivable', 'settleReceivablesBatch',
-          'settlePayable', 'settlePayablesBatch', 'deleteOrder',
+          'settlePayable', 'settlePayablesBatch', 'updateOrder', 'deleteOrder',
           'deletePurchaseRow', 'deletePurchaseRowsBatch', 'recordPayroll',
           'recordTaxPayment', 'payBagiHasil', 'recordCadanganBarangRusak',
           'completeFgRequest', 'deleteFgRequest', 'setOrdersShippedBatch',
