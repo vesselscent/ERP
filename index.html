@@ -3456,7 +3456,6 @@
       <section id="page-accounting" class="page hidden space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-xl font-bold text-slate-900">Accounting — Laporan, Jurnal Umum &amp; Tutup Buku</h2>
-          <div class="vs-period-bar no-print flex flex-wrap items-center gap-2"></div>
         </div>
         <div class="vs-closed-only no-print items-center gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 text-xs font-semibold">
           <span>&#128274; Periode ini berstatus <b>CLOSED (Read-Only)</b> — laporan &amp; cetak PDF tetap aktif, namun tambah/edit/hapus transaksi dikunci.</span>
@@ -17248,12 +17247,12 @@
           const cls = bold ? 'bg-slate-50 font-bold' : '';
           const total = isPct ? (tMargin + '%') : fmtRp(totSum(key));
           return '<tr class="' + cls + '">' +
-            '<td class="py-1.5 px-2 sticky left-0 bg-white font-semibold whitespace-nowrap border-r">' + esc(label) + '</td>' +
+            '<td class="py-1.5 px-2 sticky left-0 z-10 font-semibold whitespace-nowrap border-r border-slate-200" style="background:' + (bold ? '#f8fafc' : '#ffffff') + ';box-shadow:2px 0 4px -2px rgba(15,23,42,0.08);">' + esc(label) + '</td>' +
             rows.map(function(x) {
               const v = isPct ? (Number(x.margin_pct || 0).toFixed(1) + '%') : fmtRp(x[key] || 0);
               return '<td class="py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap ' + (Number(x[key] || 0) === 0 && !isPct ? 'text-slate-300' : '') + '">' + v + '</td>';
             }).join('') +
-            '<td class="py-1.5 px-2 text-right font-mono font-bold bg-indigo-50/50 border-l whitespace-nowrap">' + total + '</td>' +
+            '<td class="py-1.5 px-2 text-right font-mono font-bold border-l border-slate-200 whitespace-nowrap" style="background:#eef2ff;">' + total + '</td>' +
           '</tr>';
         };
 
@@ -17265,12 +17264,12 @@
             '</div>' +
             '<button type="button" onclick="window.vsLoadLrTrend12m_()" class="px-3 py-1.5 rounded-lg border bg-white hover:bg-slate-50 text-xs font-semibold">&#8635; Refresh</button>' +
           '</div>' +
-          '<div class="overflow-x-auto rounded-xl border border-slate-200">' +
-            '<table class="w-full text-[11px] text-left">' +
+          '<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">' +
+            '<table class="w-full text-[11px] text-left bg-white border-collapse">' +
               '<thead class="bg-slate-100 text-slate-600 border-b"><tr>' +
-                '<th class="py-2 px-2 sticky left-0 bg-slate-100 border-r whitespace-nowrap">Pos Laba Rugi</th>' +
+                '<th class="py-2 px-2 sticky left-0 z-20 border-r border-slate-200 whitespace-nowrap" style="background:#f1f5f9;box-shadow:2px 0 4px -2px rgba(15,23,42,0.10);">Pos Laba Rugi</th>' +
                 rows.map(function(x) { return '<th class="py-2 px-2 text-right whitespace-nowrap">' + esc(x.period_code) + '</th>'; }).join('') +
-                '<th class="py-2 px-2 text-right bg-indigo-100/70 border-l whitespace-nowrap">TOTAL 12 BLN</th>' +
+                '<th class="py-2 px-2 text-right border-l border-slate-200 whitespace-nowrap" style="background:#e0e7ff;">TOTAL 12 BLN</th>' +
               '</tr></thead>' +
               '<tbody class="divide-y">' +
                 mkRow('Penjualan', 'penjualan', false, false) +
@@ -17294,9 +17293,9 @@
                       return '<td class="py-1 px-2 text-right font-mono tabular-nums whitespace-nowrap ' + (v === 0 ? 'text-slate-300' : 'text-slate-600') + '">' + fmtRp(v) + '</td>';
                     }).join('');
                     return '<tr class="bg-slate-50/40">' +
-                      '<td class="py-1 pl-5 pr-2 sticky left-0 bg-slate-50/90 text-slate-600 whitespace-nowrap border-r">&#8627; ' + esc(it.code) + ' &mdash; ' + esc(it.name) + '</td>' +
+                      '<td class="py-1 pl-5 pr-2 sticky left-0 z-10 text-slate-600 whitespace-nowrap border-r border-slate-200" style="background:#f8fafc;box-shadow:2px 0 4px -2px rgba(15,23,42,0.08);">&#8627; ' + esc(it.code) + ' &mdash; ' + esc(it.name) + '</td>' +
                       tds +
-                      '<td class="py-1 px-2 text-right font-mono text-slate-700 bg-indigo-50/30 border-l whitespace-nowrap">' + fmtRp(t12) + '</td>' +
+                      '<td class="py-1 px-2 text-right font-mono text-slate-700 border-l border-slate-200 whitespace-nowrap" style="background:#f5f7ff;">' + fmtRp(t12) + '</td>' +
                     '</tr>';
                   }).join('');
                 })() +
@@ -17519,18 +17518,7 @@
         }
       };
 
-      // Inject tombol "Tutup Buku Supabase" di panel Tutup Buku bila elemen #rollNextLabel ada
-      function injectCloseSbBtn() {
-        const nl = document.getElementById('rollNextLabel');
-        if (!nl || document.getElementById('vsCloseSbBtn')) return;
-        const wrap = document.createElement('div');
-        wrap.className = 'mt-3 pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2';
-        wrap.innerHTML =
-          '<div class="text-[11px] text-slate-500"><b>Supabase DB:</b> Kunci periode aktif (<b>CLOSED</b>) &amp; carry-forward saldo akhir Neraca otomatis ke periode berikutnya.</div>' +
-          '<button type="button" id="vsCloseSbBtn" onclick="window.vsClosePeriodSb_()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">&#128274; Tutup Buku &amp; Rollover (DB)</button>';
-        const host = nl.closest('.bg-white') || nl.parentElement;
-        if (host) host.appendChild(wrap);
-      }
+      // Bar Tutup Buku & Rollover (DB) dihapus dari container luar submenu Akunting agar tidak muncul di semua submenu.
 
       // 1b. Patch saveOrder agar ikut posting atomik ke Supabase post_order_atomic (sesuai rumus exact Code.gs)
       const _origSaveOrder = window.saveOrder;
@@ -17780,11 +17768,8 @@
       }
 
       if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', injectCloseSbBtn);
-      } else {
-        injectCloseSbBtn();
+        // injectCloseSbBtn dinonaktifkan
       }
-      setTimeout(injectCloseSbBtn, 800);
     })();
   </script>
 
