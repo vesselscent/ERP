@@ -17651,6 +17651,11 @@
                   gl.push({ account_code: '300000', debit: 0, credit: hargaKotor, description: 'Penjualan ' + desk + ' ' + ml + 'ml (' + penjual + ')' });
                 }
 
+                const _isMixItem = Boolean(it.isMix) || /^MIX:/i.test(desk);
+                const _itemNote = _isMixItem
+                  ? catatan
+                  : catatan.replace(/(?:^|[;,]\s*)Mix\s+\d+\/\d+\s*/gi, '').replace(/^[;,\s]+|[;,\s]+$/g, '').trim();
+
                 const r = await window.vsSbCallRpc_('post_order_atomic', {
                   p_order: {
                     period_code: period,
@@ -17668,7 +17673,7 @@
                     total_amount: totalDiterima,
                     hpp_total: 0,
                     status: 'PRODUKSI',
-                    notes: catatan
+                    notes: _itemNote
                   },
                   p_bom_lines: [],
                   p_gl_lines: gl,
@@ -17700,7 +17705,7 @@
                     pembayaran: pembayaran,
                     isReseller: isReseller,
                     isRefill: Boolean(it.isRefill),
-                    catatan: catatan,
+                    catatan: _itemNote,
                     status: 'ANTRIAN',
                     shipped: false
                   };
