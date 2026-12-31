@@ -33,24 +33,6 @@
             if (prop === '_vsWrapped') return false;
             return function() {
               var args = Array.prototype.slice.call(arguments);
-              var fnName = String(prop);
-              var fullSbMode = false;
-              try { fullSbMode = localStorage.getItem('vs_full_sb_mode_v1') === '1'; } catch (_) {}
-              if (fullSbMode) {
-                var silentReads = ['getBootstrapData','getDemoBootstrapData','getPublicCatalogData','listRoles','listUsers','getWebAppUrl'];
-                if (silentReads.indexOf(fnName) !== -1) {
-                  setTimeout(function() {
-                    if (typeof state.onOk === 'function') state.onOk(null, state.userObj);
-                  }, 0);
-                  return;
-                }
-                setTimeout(function() {
-                  var msg = 'Mode Full Supabase aktif: ' + fnName + ' tidak lagi memakai Apps Script (Code.gs).';
-                  if (typeof state.onErr === 'function') state.onErr(new Error(msg), state.userObj);
-                  else console.warn('[Full Supabase]', msg);
-                }, 0);
-                return;
-              }
               fetch(GAS_EXEC_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -14113,9 +14095,7 @@
         </label>
         <div id="loginError" class="hidden rounded-xl bg-rose-50 border border-rose-200 text-rose-700 px-3 py-2 text-[11px] font-semibold"></div>
         <button type="submit" id="loginSubmitBtn" class="w-full py-2.5 rounded-xl bg-[#1f1b16] hover:bg-black text-white text-sm font-bold shadow-sm">Masuk</button>
-        <div class="pt-1 text-center">
-          <button type="button" onclick="window.vsSetLoginMode('supabase')" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-semibold transition">⚡ Login Full Supabase (Tanpa Sheets)</button>
-        </div>
+
       </form>
 
       <!-- OPSIONAL: LOGIN FULL SUPABASE (TANPA CODE.GS) -->
@@ -18319,18 +18299,243 @@
           logoImg.src = fav.getAttribute('href');
         }
         window.vsSetLoginMode('legacy');
-        const fullSb = localStorage.getItem('vs_full_sb_mode_v1') === '1';
-        if (fullSb && sbReady()) {
-          const email = sessionStorage.getItem('vs_sb_email_v1') || localStorage.getItem('vs_sb_email_v1') || 'admin@vesselscent';
-          const erpUser = buildFullSbUser(email);
-          try { sessionStorage.setItem('vs_erp_user', JSON.stringify(erpUser)); } catch (_) {}
-          if (typeof applyRbacUi === 'function') applyRbacUi(erpUser);
-          const ov = document.getElementById('vsLoginOverlay');
-          if (ov) ov.classList.add('hidden');
+        try { localStorage.removeItem('vs_full_sb_mode_v1'); } catch (_) {}
+        if (sbReady() && typeof window.vsFastBootstrap_ === 'function') {
+          window.vsFastBootstrap_().catch(() => {});
         }
       }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initFullSbLogin);
       else initFullSbLogin();
+    })();
+  </script>
+
+  <script>
+    /* =====================================================================
+     * VESSEL SCENT ERP - FULL REMAINING SUPABASE BRIDGE
+     * Auto-routes to Supabase when DB is connected (sbReady() === true),
+     * otherwise gracefully falls back to Apps Script (Code.gs).
+     * ===================================================================== */
+    (function() {
+      function sbReady() {
+        const key = (localStorage.getItem('vs_sb_pub_v1') || '').trim();
+        const tok = (sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '').trim();
+        return Boolean(key && tok && typeof window.vsSbCallRpc_ === 'function');
+      }
+      function activePeriod() {
+        return String(window._ACTIVE_PERIOD_LABEL_ || (document.getElementById('topPeriodBadge') && document.getElementById('topPeriodBadge').textContent) || 'DES-26')
+          .trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+      }
+      function actor() {
+        return (typeof CURRENT_USER !== 'undefined' && CURRENT_USER && CURRENT_USER.username)
+          || sessionStorage.getItem('vs_sb_email_v1') || localStorage.getItem('vs_sb_email_v1') || 'web-user';
+      }
+
+      // 1. Sales: Void / Hapus Order -> void_order_atomic
+      if (typeof window.delOrder === 'function' && !window._vsDelOrderPatched_) {
+        window._vsDelOrderPatched_ = true;
+        const _orig = window.delOrder;
+        window.delOrder = async function(orderNo) {
+          if (!sbReady()) return _orig.apply(this, arguments);
+          if (!(await vsConfirm('Hapus / Void order #' + orderNo + ' di Supabase?'))) return;
+          try {
+            const r = await window.vsSbCallRpc_('void_order_atomic', {
+              p_period_code: activePeriod(),
+              p_order_no: '#' + String(orderNo).replace(/^#/, ''),
+              p_actor: actor()
+            });
+            showToast('Order #' + orderNo + ' di-void di Supabase (' + r.ms + ' ms).', false);
+            if (typeof APP_DATA !== 'undefined' && APP_DATA) {
+              ['allOrders', 'recentOrders', 'orders'].forEach(k => {
+                if (Array.isArray(APP_DATA[k])) APP_DATA[k] = APP_DATA[k].filter(o => Number(o.no) !== Number(orderNo));
+              });
+            }
+            if (typeof renderSalesListTable === 'function') renderSalesListTable();
+            if (typeof renderProdListTable === 'function') renderProdListTable();
+            if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+          } catch (err) {
+            showToast('Gagal void order di Supabase: ' + (err.message || err), true);
+          }
+        };
+      }
+
+      // 2. Accounting: Hapus Jurnal Manual -> delete_manual_journal
+      if (typeof window.confirmDeleteJournalByRef === 'function' && !window._vsDelJrnPatched_) {
+        window._vsDelJrnPatched_ = true;
+        const _orig = window.confirmDeleteJournalByRef;
+        window.confirmDeleteJournalByRef = async function(refNo) {
+          if (!sbReady()) return _orig.apply(this, arguments);
+          const ref = String(refNo || '').trim();
+          if (!ref) return;
+          if (!(await vsConfirm('Hapus jurnal ' + ref + ' dari Supabase?'))) return;
+          try {
+            const r = await window.vsSbCallRpc_('delete_manual_journal', {
+              p_period_code: activePeriod(),
+              p_ref_no: ref,
+              p_actor: actor()
+            });
+            showToast('Jurnal ' + ref + ' dihapus dari Supabase (' + r.ms + ' ms).', false);
+            if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+            if (typeof renderGlTable === 'function') renderGlTable();
+          } catch (err) {
+            showToast('Gagal hapus jurnal di Supabase: ' + (err.message || err), true);
+          }
+        };
+      }
+
+      // 3. Inventory FG: Selesaikan Permintaan FG -> complete_fg_request
+      if (typeof window.completeOneFgReq === 'function' && !window._vsCompFgPatched_) {
+        window._vsCompFgPatched_ = true;
+        const _orig = window.completeOneFgReq;
+        window.completeOneFgReq = async function(reqId) {
+          if (!sbReady()) return _orig.apply(this, arguments);
+          try {
+            const r = await window.vsSbCallRpc_('complete_fg_request', {
+              p_id: Number(reqId),
+              p_actor: actor()
+            });
+            showToast('Permintaan FG selesai di Supabase (' + r.ms + ' ms).', false);
+          } catch (err) {
+            showToast('Gagal update FG request: ' + (err.message || err), true);
+          }
+        };
+      }
+
+      // 4. Inventory: Adjust Harga Rata-Rata / HPP -> adjust_stock_avg
+      if (typeof window.submitEditAvgModal === 'function' && !window._vsAdjAvgPatched_) {
+        window._vsAdjAvgPatched_ = true;
+        const _orig = window.submitEditAvgModal;
+        window.submitEditAvgModal = async function() {
+          if (!sbReady()) return _orig.apply(this, arguments);
+          const sku = String((document.getElementById('editAvgSku') || {}).value || '').trim();
+          const newAvg = Number((document.getElementById('editAvgVal') || {}).value || 0);
+          if (!sku || isNaN(newAvg) || newAvg < 0) return _orig.apply(this, arguments);
+          try {
+            const r = await window.vsSbCallRpc_('adjust_stock_avg', {
+              p_sku: sku,
+              p_new_avg: newAvg,
+              p_actor: actor()
+            });
+            showToast('Harga rata-rata ' + sku + ' diupdate di Supabase (' + r.ms + ' ms).', false);
+            const m = document.getElementById('editAvgModal');
+            if (m) m.classList.add('hidden');
+          } catch (err) {
+            showToast('Gagal update avg cost: ' + (err.message || err), true);
+          }
+        };
+      }
+
+      // 5. Master Account & RBAC -> Supabase (fallback ke Apps Script jika belum login DB)
+      if (typeof window.submitUserForm === 'function' && !window._vsSaveUserPatched_) {
+        window._vsSaveUserPatched_ = true;
+        const _orig = window.submitUserForm;
+        window.submitUserForm = async function() {
+          if (!sbReady()) return _orig.apply(this, arguments);
+          const u = String((document.getElementById('ufUsername') || {}).value || '').trim();
+          const n = String((document.getElementById('ufNama') || {}).value || '').trim();
+          const role = String((document.getElementById('ufRole') || {}).value || 'SALES').trim();
+          const st = String((document.getElementById('ufStatus') || {}).value || 'AKTIF').trim();
+          const tim = String((document.getElementById('ufTim') || {}).value || '').trim();
+          const cat = String((document.getElementById('ufCatatan') || {}).value || '').trim();
+          const pin = String((document.getElementById('ufPin') || {}).value || '').trim();
+          try {
+            const r = await window.vsSbCallRpc_('erp_save_user', {
+              p_username: u, p_nama: n, p_role: role, p_status: st,
+              p_tim: tim, p_catatan: cat, p_pin: pin || null
+            });
+            showToast('User ' + u + ' tersimpan ke Supabase (' + r.ms + ' ms).', false);
+            const m = document.getElementById('userFormModal');
+            if (m) m.classList.add('hidden');
+            if (typeof loadUsers === 'function') loadUsers();
+          } catch (err) {
+            showToast('Gagal simpan user: ' + (err.message || err), true);
+          }
+        };
+      }
+
+      if (typeof window.removeUser === 'function' && !window._vsDelUserPatched_) {
+        window._vsDelUserPatched_ = true;
+        const _orig = window.removeUser;
+        window.removeUser = async function(username) {
+          if (!sbReady()) return _orig.apply(this, arguments);
+          if (!(await vsConfirm('Hapus user ' + username + ' dari Supabase?'))) return;
+          try {
+            await window.vsSbCallRpc_('erp_delete_user', { p_username: username });
+            showToast('User ' + username + ' dihapus dari Supabase.', false);
+            if (typeof loadUsers === 'function') loadUsers();
+          } catch (err) {
+            showToast('Gagal hapus user: ' + (err.message || err), true);
+          }
+        };
+      }
+
+      if (typeof window.submitRoleForm === 'function' && !window._vsSaveRolePatched_) {
+        window._vsSaveRolePatched_ = true;
+        const _orig = window.submitRoleForm;
+        window.submitRoleForm = async function() {
+          if (!sbReady()) return _orig.apply(this, arguments);
+          const code = String((document.getElementById('rfCode') || {}).value || '').trim().toUpperCase();
+          const label = String((document.getElementById('rfLabel') || {}).value || code).trim();
+          const pages = Array.from(document.querySelectorAll('#rfPagesWrap input[type="checkbox"]:checked')).map(c => c.value);
+          const isAdmin = Boolean((document.getElementById('rfIsAdmin') || {}).checked);
+          if (!code) return showToast('Kode role wajib diisi.', true);
+          try {
+            const r = await window.vsSbCallRpc_('erp_save_role', {
+              p_code: code, p_label: label, p_allowed_pages: pages.length ? pages : ['dashboard'], p_is_admin: isAdmin
+            });
+            showToast('Role ' + code + ' tersimpan ke Supabase (' + r.ms + ' ms).', false);
+            const m = document.getElementById('roleFormModal');
+            if (m) m.classList.add('hidden');
+            if (typeof loadRoles === 'function') loadRoles();
+          } catch (err) {
+            showToast('Gagal simpan role: ' + (err.message || err), true);
+          }
+        };
+      }
+
+      if (typeof window.removeRole === 'function' && !window._vsDelRolePatched_) {
+        window._vsDelRolePatched_ = true;
+        const _orig = window.removeRole;
+        window.removeRole = async function(code) {
+          if (!sbReady()) return _orig.apply(this, arguments);
+          if (!(await vsConfirm('Hapus role ' + code + ' dari Supabase?'))) return;
+          try {
+            await window.vsSbCallRpc_('erp_delete_role', { p_code: code });
+            showToast('Role ' + code + ' dihapus dari Supabase.', false);
+            if (typeof loadRoles === 'function') loadRoles();
+          } catch (err) {
+            showToast('Gagal hapus role: ' + (err.message || err), true);
+          }
+        };
+      }
+
+      if (typeof window.submitChangeOwnPin === 'function' && !window._vsChgPinPatched_) {
+        window._vsChgPinPatched_ = true;
+        const _orig = window.submitChangeOwnPin;
+        window.submitChangeOwnPin = async function() {
+          if (!sbReady()) return _orig.apply(this, arguments);
+          const oldPin = String((document.getElementById('cpOldPin') || {}).value || '').trim();
+          const newPin = String((document.getElementById('cpNewPin') || {}).value || '').trim();
+          if (!oldPin || newPin.length < 4) return _orig.apply(this, arguments);
+          try {
+            await window.vsSbCallRpc_('erp_change_own_pin', {
+              p_username: actor(), p_old_pin: oldPin, p_new_pin: newPin
+            });
+            showToast('PIN berhasil diubah di Supabase.', false);
+            if (document.getElementById('cpOldPin')) document.getElementById('cpOldPin').value = '';
+            if (document.getElementById('cpNewPin')) document.getElementById('cpNewPin').value = '';
+          } catch (err) {
+            showToast('Gagal ubah PIN: ' + (err.message || err), true);
+          }
+        };
+      }
+
+      // 6. Helper RPC siap pakai untuk FG Adjust, Internal Usage, Update Purchase, Mix Presets, Add Master Items
+      window.vsSbAdjustFg_ = (params) => window.vsSbCallRpc_('adjust_fg_stock', Object.assign({ p_actor: actor() }, params));
+      window.vsSbRecordUsage_ = (params) => window.vsSbCallRpc_('record_internal_usage', Object.assign({ p_period_code: activePeriod(), p_actor: actor() }, params));
+      window.vsSbUpdatePurchase_ = (params) => window.vsSbCallRpc_('update_purchase_row', Object.assign({ p_period_code: activePeriod(), p_actor: actor() }, params));
+      window.vsSbAddMasterItems_ = (items) => window.vsSbCallRpc_('add_master_stock_items', { p_items: items, p_actor: actor() });
+      window.vsSbSaveMixPreset_ = (params) => window.vsSbCallRpc_('save_mix_preset', Object.assign({ p_actor: actor() }, params));
+      window.vsSbDeleteMixPreset_ = (id) => window.vsSbCallRpc_('delete_mix_preset', { p_id: Number(id) });
     })();
   </script>
 </body>
