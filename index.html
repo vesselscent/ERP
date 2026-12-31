@@ -19372,19 +19372,36 @@
             });
             if (typeof renderAuditAndLockPanel === 'function') try { renderAuditAndLockPanel(); } catch (_) {}
           }
-          // 2. Stok Barang Jadi dari public.finished_goods_stock
+          // 2. Stok Barang Jadi dari public.finished_goods_stock (termasuk summaryBySeller & hppUnit!)
           if (Array.isArray(window._SB_FG_CACHE_) && window._SB_FG_CACHE_.length) {
             if (!window.APP_DATA.finishedGoods) window.APP_DATA.finishedGoods = {};
-            window.APP_DATA.finishedGoods.summaryBySku = window._SB_FG_CACHE_.map(f => ({
-              sku: String(f.sku || ''),
-              aroma: String(f.product_name || f.sku || ''),
-              concentrate: String(f.variant || 'PREMIUM'),
-              ml: Number(f.size_ml || 30),
-              sticker: String(f.sticker_type || ''),
-              timPenjual: '',
-              saldo: Number(f.saldo || 0),
-              avgHpp: Number(f.avg_hpp || 0)
-            }));
+            const _sbFgList = window._SB_FG_CACHE_.map(f => {
+              const _saldo = Number(f.saldo || 0);
+              const _hpp = Number(f.avg_hpp || 0);
+              const _owner = String(f.tim_penjual || f.owner || 'Stok DB').trim() || 'Stok DB';
+              return {
+                sku: String(f.sku || ''),
+                aroma: String(f.product_name || f.sku || ''),
+                concentrate: String(f.variant || 'PREMIUM'),
+                ml: Number(String(f.size_ml || '30').replace(/[^0-9.]/g, '')) || 30,
+                sticker: String(f.sticker_type || ''),
+                timPenjual: _owner,
+                masuk: _saldo > 0 ? _saldo : 0,
+                keluar: _saldo < 0 ? Math.abs(_saldo) : 0,
+                saldo: _saldo,
+                avgHpp: _hpp,
+                hppUnit: _hpp
+              };
+            }).filter(x => x.saldo !== 0);
+            window.APP_DATA.finishedGoods.summaryBySku = _sbFgList;
+            const _bySeller = {};
+            _sbFgList.forEach(x => {
+              const k = x.timPenjual || 'Stok DB';
+              if (!_bySeller[k]) _bySeller[k] = { timPenjual: k, totalBotol: 0, totalNilai: 0 };
+              _bySeller[k].totalBotol += Number(x.saldo || 0);
+              _bySeller[k].totalNilai += Number(x.saldo || 0) * Number(x.hppUnit || 0);
+            });
+            window.APP_DATA.finishedGoods.summaryBySeller = Object.values(_bySeller);
             if (typeof renderFgRequests === 'function') try { renderFgRequests(); } catch (_) {}
             if (typeof renderFgStock === 'function') try { renderFgStock(); } catch (_) {}
             if (typeof renderFgTable === 'function') try { renderFgTable(); } catch (_) {}
