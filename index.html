@@ -19438,6 +19438,20 @@
                 window.APP_DATA.taxRecap.totalOmzet = Number(window.APP_DATA.taxRecap.totalOmzet || 0) + diff;
                 window.APP_DATA.taxRecap.batasPkpPct = (window.APP_DATA.taxRecap.totalOmzet / 4800000000) * 100;
                 if (typeof renderTaxRecapPanel === 'function') try { renderTaxRecapPanel(); } catch (_) {}
+          if (typeof renderCashForecastBox === 'function') try { renderCashForecastBox(); } catch (_) {}
+          const _fkTb = document.getElementById('finKasCards');
+          if (_fkTb && typeof fmtRp === 'function') {
+            const _psTb = APP_DATA.piutangSummary || { total: 0, overdueTotal: 0 };
+            const _diffTb = Math.round(Number(_psTb.total || 0) - Number(piutang || 0));
+            const _hasDTb = Math.abs(_diffTb) > 1;
+            const _subDTb = _hasDTb ? '<p class="text-[10px] text-amber-700 font-semibold mt-0.5">&#9888; Beda ' + fmtRp(Math.abs(_diffTb)) + ' vs Rekap</p>' : '';
+            _fkTb.innerHTML = [
+              ['ShopeePay', fmtRp(shopee), '', ''],
+              ['SeaBank', fmtRp(seabank), '', ''],
+              ['Piutang (112021)', fmtRp(piutang), _hasDTb ? 'border-amber-300 bg-amber-50' : '', _subDTb],
+              ['Piutang > 30 Hari', fmtRp(_psTb.overdueTotal || 0), '', '']
+            ].map(c => '<div class="bg-white rounded-2xl border p-3 ' + c[2] + '"><p class="text-xs text-slate-500">' + c[0] + '</p><p class="text-base font-bold mt-0.5">' + c[1] + '</p>' + c[3] + '</div>').join('');
+          }
               }
             }
           }
@@ -19498,12 +19512,47 @@
             });
             if (ar.length || !Array.isArray(window.APP_DATA.piutangList)) {
               window.APP_DATA.piutangList = ar.sort((a, b) => b.no - a.no);
+              const totP = ar.reduce((s, x) => s + Number(x.total || 0), 0);
+              const ovList = ar.filter(x => x.isOverdue30);
+              const ovP = ovList.length;
+              const ovTot = ovList.reduce((s, x) => s + Number(x.total || 0), 0);
+              window.APP_DATA.piutangSummary = { count: ar.length, total: totP, overdueCount: ovP, overdueTotal: ovTot };
+              if (!window.APP_DATA.aging) window.APP_DATA.aging = {};
+              const mkBuckets = (list) => {
+                const b = [
+                  { label: '0–30 Hari', count: 0, total: 0 },
+                  { label: '31–60 Hari', count: 0, total: 0 },
+                  { label: '61–90 Hari', count: 0, total: 0 },
+                  { label: '>90 Hari', count: 0, total: 0 }
+                ];
+                list.forEach(x => {
+                  const u = Number(x.umurHari || 0);
+                  const idx = u <= 30 ? 0 : (u <= 60 ? 1 : (u <= 90 ? 2 : 3));
+                  b[idx].count += 1;
+                  b[idx].total += Number(x.total || 0);
+                });
+                return b;
+              };
+              window.APP_DATA.aging.piutang = mkBuckets(ar);
               const pSum = document.getElementById('piutangSummaryText');
               if (pSum && typeof fmtRp === 'function') {
-                const totP = ar.reduce((s, x) => s + x.total, 0);
-                const ovP = ar.filter(x => x.isOverdue30).length;
                 pSum.textContent = ar.length + ' order belum lunas • Total ' + fmtRp(totP) + (ovP > 0 ? ' (' + ovP + ' lewat 30 hari)' : '');
               }
+              const _fk = document.getElementById('finKasCards');
+              if (_fk && typeof fmtRp === 'function') {
+                const _k = window.APP_DATA.kpi || {};
+                const _diffP = Math.round(totP - Number(_k.piutang || 0));
+                const _hasD = Math.abs(_diffP) > 1;
+                const _subD = _hasD ? '<p class="text-[10px] text-amber-700 font-semibold mt-0.5">&#9888; Beda ' + fmtRp(Math.abs(_diffP)) + ' vs Rekap</p>' : '';
+                _fk.innerHTML = [
+                  ['ShopeePay', fmtRp(_k.shopeePay || 0), '', ''],
+                  ['SeaBank', fmtRp(_k.seaBank || 0), '', ''],
+                  ['Piutang (112021)', fmtRp(_k.piutang || 0), _hasD ? 'border-amber-300 bg-amber-50' : '', _subD],
+                  ['Piutang > 30 Hari', fmtRp(ovTot), '', '']
+                ].map(c => '<div class="bg-white rounded-2xl border p-3 ' + c[2] + '"><p class="text-xs text-slate-500">' + c[0] + '</p><p class="text-base font-bold mt-0.5">' + c[1] + '</p>' + c[3] + '</div>').join('');
+              }
+              if (typeof renderAgingBoxes === 'function') try { renderAgingBoxes(); } catch (_) {}
+              if (typeof renderCashForecastBox === 'function') try { renderCashForecastBox(); } catch (_) {}
               if (typeof renderPiutangTable === 'function') try { renderPiutangTable(); } catch (_) {}
             }
           }
