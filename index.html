@@ -8628,6 +8628,32 @@
       if (!(await vsConfirm('Hapus pesanan ' + label + '? Jurnal terkait di General Ledger ikut dihapus, dan stok bahan baku akan dikembalikan bila order sudah diproduksi.'))) return;
       const origHtml = btn ? btn.innerHTML : '';
       const lockedBtn = btn ? vsStartLoader(btn, 'Menghapus...') : null;
+      const _sbCfgDel = (typeof window.vsResolveSbConfig_ === 'function') ? window.vsResolveSbConfig_() : { url: '', key: localStorage.getItem('vs_sb_pub_v1') || '' };
+      const _sbTokDel = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
+      if (_sbCfgDel.key && _sbTokDel && typeof window.vsSbCallRpc_ === 'function' && (typeof isDemoMode_ !== 'function' || !isDemoMode_())) {
+        const _pDel = String(window._ACTIVE_PERIOD_LABEL_ || 'DES-26').trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+        const _actDel = sessionStorage.getItem('vs_sb_email_v1') || localStorage.getItem('vs_sb_email_v1') || 'web-user';
+        window.vsSbCallRpc_('void_order_atomic', { p_period_code: _pDel, p_order_no: '#' + no, p_actor: _actDel })
+          .then(r => {
+            if (lockedBtn) vsStopLoader(lockedBtn, origHtml);
+            if (Array.isArray(window._SB_ORDERS_CACHE_)) {
+              window._SB_ORDERS_CACHE_ = window._SB_ORDERS_CACHE_.filter(x => String(x.order_no || '').replace(/^#/, '') !== String(no));
+            }
+            if (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.allOrders)) {
+              APP_DATA.allOrders = APP_DATA.allOrders.filter(x => Number(x.no) !== no);
+            }
+            if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+            if (typeof renderSalesListTable === 'function') renderSalesListTable();
+            if (typeof renderProdListTable === 'function') renderProdListTable();
+            if (typeof window.vsHydrateFastFromSupabase_ === 'function') setTimeout(() => window.vsHydrateFastFromSupabase_(), 200);
+            showToast('Order ' + label + ' berhasil dihapus/void dari Supabase (' + r.ms + ' ms).', false);
+          })
+          .catch(err => {
+            if (lockedBtn) vsStopLoader(lockedBtn, origHtml);
+            showToast('Gagal hapus order di Supabase: ' + ((err && err.message) || err), true);
+          });
+        return;
+      }
       google.script.run
         .withSuccessHandler(res => {
           if (lockedBtn) vsStopLoader(lockedBtn, origHtml);
