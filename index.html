@@ -17822,9 +17822,10 @@
                 const sku = sbMatch ? String(sbMatch.sku) : (appMatch ? String(appMatch.kode) : String(it.deskripsi || '').trim());
                 const baseCost = sbMatch ? Number(sbMatch.avg_cost || 0) : (appMatch ? Number(appMatch.avgCost || appMatch.harga || 0) : 0);
                 const val = Math.round(Math.abs(it.deltaQty) * (it.unitCost || baseCost) * 100) / 100;
+                const glDesc = (it.deltaQty > 0 ? 'OPNAME + ' : 'OPNAME - ') + sku + (it.deskripsi && String(it.deskripsi).toUpperCase() !== sku.toUpperCase() ? (' ' + it.deskripsi) : '');
                 const gl = val > 0 ? (it.deltaQty > 0
-                  ? [{ account_code: '110000', debit: val, credit: 0, description: 'OPNAME + ' + sku }, { account_code: offsetAkun, debit: 0, credit: val, description: 'OPNAME + ' + sku }]
-                  : [{ account_code: offsetAkun, debit: val, credit: 0, description: 'OPNAME - ' + sku }, { account_code: '110000', debit: 0, credit: val, description: 'OPNAME - ' + sku }]
+                  ? [{ account_code: '110000', debit: val, credit: 0, description: glDesc }, { account_code: offsetAkun, debit: 0, credit: val, description: glDesc }]
+                  : [{ account_code: offsetAkun, debit: val, credit: 0, description: glDesc }, { account_code: '110000', debit: 0, credit: val, description: glDesc }]
                 ) : [];
                 await window.vsSbCallRpc_('post_stock_adjustment', {
                   p_period_code: period,
@@ -17838,8 +17839,45 @@
                   p_actor: cfg.email
                 });
               }
+              // Langsung update cache stok & UI Daftar Stok dari Supabase tanpa perlu F5
+              try {
+                const _hdr = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
+                const _ir = await fetch(cfg.url + '/rest/v1/inventory_items?select=sku,item_name,category,unit,stock_qty,avg_cost&is_active=eq.true&order=item_name.asc', { headers: _hdr });
+                if (_ir.ok) {
+                  const _inv = await _ir.json();
+                  if (Array.isArray(_inv) && _inv.length) {
+                    window._SB_INV_CACHE_ = _inv;
+                    if (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.allStock)) {
+                      const _map = {};
+                      _inv.forEach(x => { _map[String(x.sku || '').trim().toUpperCase()] = x; });
+                      APP_DATA.allStock.forEach(s => {
+                        const hit = _map[String(s.kode || '').trim().toUpperCase()];
+                        if (hit) {
+                          const qty = Number(hit.stock_qty || 0);
+                          const avg = Number(hit.avg_cost || 0);
+                          s.stok = qty;
+                          s.saldoAkhir = qty;
+                          s.sisa = qty;
+                          s.avgCost = avg;
+                          s.harga = avg;
+                          s.status = qty < 0 ? 'KURANG' : (qty === 0 ? 'KOSONG' : 'AMAN');
+                        }
+                      });
+                    }
+                    const _adjSel = document.getElementById('adjItem');
+                    if (_adjSel) {
+                      const _prev = _adjSel.value;
+                      _adjSel.innerHTML = _inv.map(i => '<option value="' + String(i.item_name || i.sku).replace(/"/g, '&quot;') + '">' + i.sku + ' — ' + (i.item_name || i.sku) + ' (' + (Number(i.stock_qty) || 0) + ')</option>').join('');
+                      if (_prev) _adjSel.value = _prev;
+                    }
+                    if (typeof renderStockTable === 'function') renderStockTable();
+                    if (typeof renderStock === 'function') renderStock();
+                  }
+                }
+              } catch (_) {}
               showToast('Penyesuaian stok tersimpan ke Supabase (' + items.length + ' item).', false);
               if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+              if (typeof loadInvAdjList === 'function') try { loadInvAdjList(); } catch (_) {}
               return;
             } catch (err) {
               showToast('Gagal simpan stok ke Supabase: ' + (err.message || err), true);
