@@ -18538,5 +18538,108 @@
       window.vsSbDeleteMixPreset_ = (id) => window.vsSbCallRpc_('delete_mix_preset', { p_id: Number(id) });
     })();
   </script>
+
+  <script>
+    /* =====================================================================
+     * VESSEL SCENT ERP - FAST SUPABASE HYDRATION (Dropdowns + Next Order)
+     * Mengisi Aroma (Bibit), Owner/Mitra, Adjust Item, & #nextOrderBadge
+     * langsung dari Supabase dalam < 300ms saat refresh/login.
+     * ===================================================================== */
+    (function() {
+      function sbCfg() {
+        const url = (localStorage.getItem('vs_sb_url_v1') || 'https://vidmqwipgspjjbhciwdw.supabase.co').trim().replace(/\/+$/, '');
+        const key = (localStorage.getItem('vs_sb_pub_v1') || '').trim();
+        const tok = (sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '').trim();
+        return { url, key, tok, ready: Boolean(key && tok) };
+      }
+      function activePeriod() {
+        return String(window._ACTIVE_PERIOD_LABEL_ || (document.getElementById('topPeriodBadge') && document.getElementById('topPeriodBadge').textContent) || 'DES-26')
+          .trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+      }
+      function esc(s) {
+        return String(s === null || s === undefined ? '' : s)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      window.vsHydrateFastFromSupabase_ = async function() {
+        const cfg = sbCfg();
+        if (!cfg.ready) return;
+        const headers = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
+        const period = activePeriod();
+        try {
+          const [invRes, ordRes] = await Promise.all([
+            fetch(cfg.url + '/rest/v1/inventory_items?select=sku,item_name,category,unit,stock_qty,avg_cost&is_active=eq.true&order=item_name.asc', { headers }),
+            fetch(cfg.url + '/rest/v1/orders?select=order_no,mitra_asal,mitra_tujuan&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers })
+          ]);
+          if (invRes.ok) {
+            const inv = await invRes.json();
+            if (Array.isArray(inv) && inv.length) {
+              window._SB_INV_CACHE_ = inv;
+              const bibits = inv.filter(x => String(x.category || '').toUpperCase().indexOf('BIBIT') !== -1);
+              const bibitList = (bibits.length ? bibits : inv).map(b => {
+                const nm = b.item_name || b.sku;
+                const qty = Math.round((Number(b.stock_qty) || 0) * 100) / 100;
+                return '<option value="' + esc(nm) + '">' + esc(nm) + ' (sisa ' + qty + ' ' + esc(b.unit || 'ml') + ')</option>';
+              }).join('');
+              const sel = document.getElementById('deskripsi');
+              if (sel && sel.options.length <= 1) {
+                const prev = sel.value;
+                sel.innerHTML = '<option value="">-- Pilih Aroma --</option>' + bibitList;
+                if (prev) sel.value = prev;
+              }
+              const sel2 = document.getElementById('deskripsiMix2');
+              if (sel2 && sel2.options.length <= 1) {
+                const prev2 = sel2.value;
+                sel2.innerHTML = '<option value="">-- Pilih Aroma --</option>' + bibitList;
+                if (prev2) sel2.value = prev2;
+              }
+              const adj = document.getElementById('adjItem');
+              if (adj && adj.options.length <= 1) {
+                adj.innerHTML = inv.map(i => '<option value="' + esc(i.item_name || i.sku) + '">' + esc(i.sku) + ' — ' + esc(i.item_name || i.sku) + ' (' + (Number(i.stock_qty) || 0) + ')</option>').join('');
+              }
+            }
+          }
+          if (ordRes.ok) {
+            const ords = await ordRes.json();
+            if (Array.isArray(ords) && ords.length) {
+              let maxNo = 0;
+              const mitraSet = {};
+              ords.forEach(o => {
+                const n = parseInt(String(o.order_no || '').replace(/[^0-9]/g, ''), 10);
+                if (isFinite(n) && n > maxNo) maxNo = n;
+                const m = String(o.mitra_asal || o.mitra_tujuan || '').trim();
+                if (m) mitraSet[m] = true;
+              });
+              const nb = document.getElementById('nextOrderBadge');
+              if (nb && maxNo > 0 && (nb.textContent.trim() === '#...' || !nb.textContent.trim())) {
+                nb.textContent = '#' + (maxNo + 1);
+              }
+              const mitras = Object.keys(mitraSet).sort();
+              if (mitras.length) {
+                const opts = mitras.map(t => '<option value="' + esc(t) + '">' + esc(t) + '</option>').join('');
+                ['penjual', 'newResSeller'].forEach(id => {
+                  const el = document.getElementById(id);
+                  if (el && el.options.length === 0) {
+                    el.innerHTML = opts;
+                  }
+                });
+              }
+            }
+          }
+          // Sembunyikan spinner "Memuat data..." segera setelah dropdown terisi dari Supabase
+          if (typeof setInitialLoading_ === 'function') setInitialLoading_(false);
+          if (typeof recalcOrder === 'function') try { recalcOrder(); } catch (_) {}
+        } catch (err) {
+          console.warn('[vsHydrateFast]', err);
+        }
+      };
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => setTimeout(window.vsHydrateFastFromSupabase_, 150));
+      } else {
+        setTimeout(window.vsHydrateFastFromSupabase_, 150);
+      }
+    })();
+  </script>
 </body>
 </html>
