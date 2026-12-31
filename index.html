@@ -6684,7 +6684,7 @@
           '<td class="py-2 pr-2 whitespace-nowrap text-slate-500">' + escHtml(p.date) + '</td>' +
           '<td class="py-2 pr-2 whitespace-nowrap">' + badge + '</td>' +
           '<td class="py-2 pr-2"><b>' + escHtml(p.pembeli) + '</b><div class="text-[10px] text-slate-400">' + escHtml(p.penjual) + '</div></td>' +
-          '<td class="py-2 pr-2">' + escHtml(p.deskripsi) + ' <span class="text-slate-400">' + p.ml + 'ml x' + p.qty + '</span></td>' +
+          '<td class="py-2 pr-2">' + escHtml(p.deskripsi) + (p.ml || p.qty ? ' <span class="text-slate-400">' + (p.ml ? p.ml + 'ml ' : '') + (p.qty ? 'x' + p.qty : '') + '</span>' : '') + '</td>' +
           '<td class="py-2 pr-2 text-right font-bold whitespace-nowrap tabular-nums">' + fmtRp(p.total) + (Number(p.terbayar || 0) > 0 ? '<div class="text-[10px] font-normal text-indigo-600">Cicil ' + fmtRp(p.terbayar) + ' / ' + fmtRp(p.totalAsli || (p.total + p.terbayar)) + '</div>' : '') + '</td>' +
           '<td class="py-2 text-right whitespace-nowrap"><div class="inline-flex gap-1"><button type="button" onclick="openPartialPayModal(\'piutang\',' + p.no + ',\'' + escHtml(p.pembeli).replace(/'/g, '') + '\',' + Number(p.totalAsli || p.total) + ',' + Number(p.terbayar || 0) + ',' + Number(p.total) + ')" class="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[11px]">Sebagian</button><button type="button" onclick="markPiutangLunas(' + p.no + ',\'' + escHtml(p.pembeli).replace(/'/g, '') + '\',' + p.total + ')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]">Lunas</button></div></td>' +
         '</tr>';
@@ -19480,12 +19480,17 @@
               const umur = dayDiff(o.order_date);
               const iso = String(o.order_date || '').slice(0, 10);
               const dp = iso.split('-');
+              const mlNum = parseInt(String(o.size_ml || '').replace(/[^0-9]/g, ''), 10) || 0;
+              const qtyNum = Number(o.qty || 0) || 1;
               ar.push({
                 no: no,
                 date: dp.length === 3 ? (dp[2] + '/' + dp[1] + '/' + dp[0]) : iso,
                 pembeli: String(o.customer_name || ''),
                 penjual: String(o.mitra_asal || o.mitra_tujuan || ''),
                 deskripsi: String(o.product_name || ''),
+                consentrate: String(o.variant || ''),
+                ml: mlNum,
+                qty: qtyNum,
                 total: Number(o.total_amount || 0),
                 umurHari: umur,
                 isOverdue30: umur > 30
