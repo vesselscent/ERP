@@ -7306,7 +7306,7 @@
       const sbTok = sessionStorage.getItem('vs_sb_token_v1') || '';
 
       // Jika login Supabase dan bukan DES-26 (atau cetak TB/GL/LR/NERACA dari DB), tarik sesuai periode terpilih
-      if (sbKey && sbTok && (activeP !== 'DES-26' || type === 'TB' || type === 'GL')) {
+      if (sbKey && sbTok) {
         const hdrs = { 'apikey': sbKey, 'Authorization': 'Bearer ' + sbTok };
         try {
           if (type === 'TB') {
