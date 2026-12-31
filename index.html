@@ -7395,7 +7395,10 @@
                 arr.forEach(x => {
                   if (!['PENDAPATAN','HPP','BEBAN','LAINNYA'].includes(x.category)) return;
                   if (!accMap[x.account_code]) accMap[x.account_code] = { code: x.account_code, name: x.account_name, cat: x.category, norm: x.normal_balance, cur: 0, prev: 0 };
-                  accMap[x.account_code][slot] = Number(x.ending_balance || 0);
+                  const d = Number(x.total_debit || 0);
+                  const c = Number(x.total_credit || 0);
+                  const norm = String(x.normal_balance || 'D').toUpperCase();
+                  accMap[x.account_code][slot] = norm === 'K' ? (c - d) : (d - c);
                 });
               };
               addRows(tbRows, 'cur');
@@ -19158,12 +19161,19 @@
         const headers = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
         const period = activePeriod();
         try {
-          const [invRes, ordRes, purRes, tbRes, astRes] = await Promise.all([
+          const [invRes, ordRes, purRes, tbRes, astRes, akRes, katRes, varRes, perRes, mtrRes, tmRes, rslRes] = await Promise.all([
             fetch(cfg.url + '/rest/v1/inventory_items?select=sku,item_name,category,unit,stock_qty,avg_cost&is_active=eq.true&order=item_name.asc', { headers }),
             fetch(cfg.url + '/rest/v1/orders?select=order_no,order_date,mitra_asal,mitra_tujuan,customer_name,product_name,variant,size_ml,qty,unit_price,discount,shipping_cost,total_amount,hpp_total,status,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers }),
             fetch(cfg.url + '/rest/v1/purchases?select=purchase_no,purchase_date,supplier_name,payment_method,subtotal,discount,shipping_cost,total_amount,notes,status&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers }),
             fetch(cfg.url + '/rest/v1/v_trial_balance?period_code=eq.' + encodeURIComponent(period) + '&order=account_code.asc', { headers }),
-            fetch(cfg.url + '/rest/v1/assets?select=*&order=kode.asc', { headers }).catch(() => null)
+            fetch(cfg.url + '/rest/v1/assets?select=*&order=kode.asc', { headers }).catch(() => null),
+            fetch(cfg.url + '/rest/v1/accounts?select=account_code,account_name,category,normal_balance,is_active&order=account_code.asc', { headers }).catch(() => null),
+            fetch(cfg.url + '/rest/v1/item_categories?select=nama&order=nama.asc', { headers }).catch(() => null),
+            fetch(cfg.url + '/rest/v1/product_variants?select=ml,harga_premium,harga_murni&order=ml.asc', { headers }).catch(() => null),
+            fetch(cfg.url + '/rest/v1/periods?select=period_code,status&order=period_code.asc', { headers }).catch(() => null),
+            fetch(cfg.url + '/rest/v1/mitra?select=*&order=id.asc', { headers }).catch(() => null),
+            fetch(cfg.url + '/rest/v1/team_members?select=nama,status,brand_name,logo_data&order=nama.asc', { headers }).catch(() => null),
+            fetch(cfg.url + '/rest/v1/resellers?select=penjual,nama&order=penjual.asc,nama.asc', { headers }).catch(() => null)
           ]);
           if (invRes.ok) {
             const inv = await invRes.json();
@@ -19240,6 +19250,85 @@
             const astRows = await astRes.json();
             if (Array.isArray(astRows) && astRows.length && typeof window.vsMergeSbAssetsIntoAppData_ === 'function') {
               window.vsMergeSbAssetsIntoAppData_(astRows);
+            }
+          }
+          if (!window.APP_DATA) window.APP_DATA = {};
+          if (akRes && akRes.ok) {
+            const akRows = await akRes.json();
+            if (Array.isArray(akRows) && akRows.length) {
+              window.APP_DATA.akunList = akRows.map(r => ({
+                kode: isNaN(Number(r.account_code)) ? r.account_code : Number(r.account_code),
+                nama: r.account_name,
+                kategori: r.category === 'KEWAJIBAN' ? 'LIABILITAS' : r.category,
+                normal: r.normal_balance,
+                status: r.is_active ? 'AKTIF' : 'NONAKTIF'
+              }));
+              if (typeof renderAkunTable === 'function') renderAkunTable();
+            }
+          }
+          if (katRes && katRes.ok) {
+            const katRows = await katRes.json();
+            if (Array.isArray(katRows) && katRows.length) {
+              window.APP_DATA.kategoriList = katRows.map(r => r.nama);
+              if (typeof renderKategoriTable === 'function') renderKategoriTable();
+            }
+          }
+          if (varRes && varRes.ok) {
+            const varRows = await varRes.json();
+            if (Array.isArray(varRows) && varRows.length) {
+              window.APP_DATA.varianList = varRows.map(r => ({
+                ml: Number(r.ml),
+                hargaPremium: Number(r.harga_premium),
+                hargaMurni: Number(r.harga_murni)
+              }));
+              if (typeof renderVarianTable === 'function') renderVarianTable();
+            }
+          }
+          if (perRes && perRes.ok) {
+            const perRows = await perRes.json();
+            if (Array.isArray(perRows) && perRows.length) {
+              window.APP_DATA.lockedPeriods = perRows.filter(r => r.status === 'CLOSED').map(r => r.period_code);
+              if (typeof renderAuditAndLockPanel === 'function') renderAuditAndLockPanel();
+            }
+          }
+          if (mtrRes && mtrRes.ok) {
+            const mtrRows = await mtrRes.json();
+            if (Array.isArray(mtrRows)) {
+              window.APP_DATA.mitraList = mtrRows.map(r => ({
+                id: r.id,
+                nama: r.nama || '',
+                ktp: r.ktp || '',
+                wa: r.wa || '',
+                alamat: r.alamat || '',
+                tglGabung: r.tgl_gabung || '',
+                pihakPertama: r.pihak_pertama || 'Riyan',
+                modalAwal: Number(r.modal_awal || 2500000),
+                rekening: r.rekening || '',
+                status: r.status || 'CALON MITRA',
+                catatan: r.catatan || ''
+              }));
+              if (typeof renderMitraList === 'function') renderMitraList();
+            }
+          }
+          if (tmRes && tmRes.ok) {
+            const tmRows = await tmRes.json();
+            if (Array.isArray(tmRows) && tmRows.length) {
+              window.APP_DATA.teamBranding = tmRows.map(r => ({
+                nama: r.nama || '',
+                status: r.status || 'AKTIF',
+                brandName: r.brand_name || '',
+                logoData: r.logo_data || ''
+              }));
+              window.APP_DATA.teamList = tmRows.map(r => r.nama).filter(Boolean);
+            }
+          }
+          if (rslRes && rslRes.ok) {
+            const rslRows = await rslRes.json();
+            if (Array.isArray(rslRows) && rslRows.length) {
+              window.APP_DATA.resellers = rslRows.map(r => ({
+                penjual: r.penjual || '',
+                nama: r.nama || ''
+              }));
             }
           }
           // Sembunyikan spinner "Memuat data..." segera setelah dropdown terisi dari Supabase
