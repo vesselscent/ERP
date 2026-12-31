@@ -18967,12 +18967,62 @@
       if (typeof window.renderData === 'function' && !window._vsRenderDataMergePatched_) {
         window._vsRenderDataMergePatched_ = true;
         const _origRenderData = window.renderData;
+        window.vsReapplySbStockIntoAppData_ = function() {
+          const inv = Array.isArray(window._SB_INV_CACHE_) ? window._SB_INV_CACHE_ : [];
+          if (!inv.length) return;
+          if (!window.APP_DATA) window.APP_DATA = {};
+          const _sbMap = {};
+          inv.forEach(x => { _sbMap[String(x.sku || '').trim().toUpperCase()] = x; });
+          if (Array.isArray(window.APP_DATA.allStock) && window.APP_DATA.allStock.length) {
+            window.APP_DATA.allStock.forEach(s => {
+              const hit = _sbMap[String(s.kode || '').trim().toUpperCase()];
+              if (hit) {
+                const qty = Number(hit.stock_qty || 0);
+                const avg = Number(hit.avg_cost || 0);
+                s.stok = qty; s.saldoAkhir = qty; s.sisa = qty;
+                s.avgCost = avg; s.harga = avg;
+                s.nilaiSisa = Math.round(qty * avg);
+                s.nilaiAkhir = Math.round(qty * avg);
+                s.status = qty < 0 ? 'KURANG' : (qty === 0 ? 'KOSONG' : 'AMAN');
+              }
+            });
+          } else {
+            window.APP_DATA.allStock = inv.map(x => {
+              const qty = Number(x.stock_qty || 0);
+              const avg = Number(x.avg_cost || 0);
+              return {
+                kode: String(x.sku || ''), nama: String(x.item_name || x.sku || ''), deskripsi: String(x.item_name || x.sku || ''),
+                kategori: String(x.category || ''), unit: String(x.unit || 'pcs'),
+                awal: 0, masuk: 0, keluar: 0, adjustment: 0,
+                stok: qty, saldoAkhir: qty, sisa: qty, avgCost: avg, harga: avg,
+                nilaiSisa: Math.round(qty * avg), nilaiAkhir: Math.round(qty * avg),
+                status: qty < 0 ? 'KURANG' : (qty === 0 ? 'KOSONG' : 'AMAN')
+              };
+            });
+          }
+          const cnt = { AMAN: 0, MENIPIS: 0, KOSONG: 0, KURANG: 0 };
+          window.APP_DATA.allStock.forEach(s => {
+            const st = String(s.status || 'AMAN').toUpperCase();
+            if (cnt[st] !== undefined) cnt[st]++;
+          });
+          const cards = document.querySelectorAll('#stockSummaryCards > div, #stockCards > div');
+          if (cards.length >= 4) {
+            [cnt.AMAN, cnt.MENIPIS, cnt.KOSONG, cnt.KURANG].forEach((val, i) => {
+              const p = cards[i].querySelector('p:last-child, .text-2xl, .font-bold:last-child');
+              if (p) p.textContent = String(val);
+            });
+          }
+          if (typeof renderCriticalStockAlert === 'function') try { renderCriticalStockAlert(); } catch (_) {}
+          if (typeof renderStockTable === 'function') try { renderStockTable(); } catch (_) {}
+        };
         window.renderData = function(d) {
           const res = _origRenderData.apply(this, arguments);
           try { window.vsMergeSbOrdersIntoAppData_(); } catch (_) {}
           try { if (typeof window.vsRefreshDashboardOrdersKpi_ === 'function') window.vsRefreshDashboardOrdersKpi_(); } catch (_) {}
           try { if (typeof window.vsSyncDashboardKpiFromTb_ === 'function') window.vsSyncDashboardKpiFromTb_(); } catch (_) {}
           try { if (typeof window.vsMergeSbPurchasesIntoAppData_ === 'function') window.vsMergeSbPurchasesIntoAppData_(); } catch (_) {}
+          try { if (typeof window.vsReapplySbStockIntoAppData_ === 'function') window.vsReapplySbStockIntoAppData_(); } catch (_) {}
+          try { if (typeof window.vsMergeSbAssetsIntoAppData_ === 'function' && Array.isArray(window._SB_ASSETS_CACHE_) && window._SB_ASSETS_CACHE_.length) window.vsMergeSbAssetsIntoAppData_(window._SB_ASSETS_CACHE_); } catch (_) {}
           return res;
         };
       }
