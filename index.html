@@ -6833,8 +6833,8 @@
 
       // Jalur cepat: jika sudah login Supabase, posting langsung via RPC atomik post_manual_journal
       const sbUrl = (localStorage.getItem('vs_sb_url_v1') || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
-      const sbKey = localStorage.getItem('vs_sb_pub_v1') || '';
-      const sbTok = sessionStorage.getItem('vs_sb_token_v1') || '';
+      const sbKey = localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_ || '';
+      const sbTok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
       const sbEmail = sessionStorage.getItem('vs_sb_email_v1') || '';
 
       if (sbKey && sbTok) {
@@ -7304,8 +7304,8 @@
     async function printFinancialReport(type) {
       const activeP = String(window._REPORT_PERIOD_LABEL_ || window._ACTIVE_PERIOD_LABEL_ || (document.getElementById('topPeriodBadge') && document.getElementById('topPeriodBadge').textContent) || 'DES-26').trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
       const sbUrl = (localStorage.getItem('vs_sb_url_v1') || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
-      const sbKey = localStorage.getItem('vs_sb_pub_v1') || '';
-      const sbTok = sessionStorage.getItem('vs_sb_token_v1') || '';
+      const sbKey = localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_ || '';
+      const sbTok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
 
       // Jika login Supabase dan bukan DES-26 (atau cetak TB/GL/LR/NERACA dari DB), tarik sesuai periode terpilih
       if (sbKey && sbTok) {
@@ -17334,7 +17334,7 @@
       function activePeriod() {
         return String(window._ACTIVE_PERIOD_LABEL_ || 'DES-26').trim().toUpperCase();
       }
-      window.vsIsFastModeActive_ = function() { return Boolean(localStorage.getItem('vs_sb_pub_v1') && sessionStorage.getItem('vs_sb_token_v1')); };
+      window.vsIsFastModeActive_ = function() { return Boolean((localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_) && (sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1'))); };
       window.vsToggleFastMode_ = function() {
         const cfg = getCfg();
         if (!(cfg.key && cfg.tok)) {
@@ -20314,7 +20314,7 @@
             const no = Number(pl.no || 0);
             if (!no) return null;
             const sbUrl = (localStorage.getItem('vs_sb_url_v1') || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
-            const sbKey = localStorage.getItem('vs_sb_pub_v1') || '';
+            const sbKey = localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_ || '';
             const sbTok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
             if (!sbKey || !sbTok) return null;
             const qty = Math.max(1, Number(pl.qty || 1));
