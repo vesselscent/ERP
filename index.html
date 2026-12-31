@@ -6066,7 +6066,7 @@
             + ((consentrate === 'PREMIUM' ? ml * 0.35 : 0) * qty) * (APP_DATA.avgMap['ABSOLUT'] || 0)
             + (isRefill ? 0 : qty) * (APP_DATA.avgMap['BOTOL ' + ml + ' ML'] || 0);
       }
-      return { deskripsi, consentrate, ml, qty, isRefill, isCustomBottle, customBottleFee, refillDiscount, kotor, diskon, hpp, isMix, mixTag };
+      const itemCatatan = ((document.getElementById('catatan') || {}).value || '').trim(); return { deskripsi, consentrate, ml, qty, isRefill, isCustomBottle, customBottleFee, refillDiscount, kotor, diskon, hpp, isMix, mixTag, catatan: itemCatatan };
     }
 
     function addItemToOrderCart() {
@@ -6082,6 +6082,7 @@
         }
       }
       ORDER_CART.push(it);
+      if (document.getElementById('catatan')) document.getElementById('catatan').value = '';
       document.getElementById('qty').value = 1;
       document.getElementById('isCustomBottle').checked = false;
       document.getElementById('isRefill').checked = false;
@@ -6123,7 +6124,7 @@
         return `<div class="py-1.5 flex items-center justify-between gap-2">
           <div>
             <div class="font-bold text-slate-900">${escHtml(it.deskripsi)} <span class="font-normal text-slate-500">(${escHtml(it.consentrate)} ${it.ml}ml &times; ${it.qty}${flagStr})</span></div>
-            <div class="text-[10px] text-slate-500">Subtotal: ${fmtRp(it.kotor - it.diskon)} &bull; Est. HPP: ${fmtRp(it.hpp)}</div>
+            <div class="text-[10px] text-slate-500">Subtotal: ${fmtRp(it.kotor - it.diskon)} &bull; Est. HPP: ${fmtRp(it.hpp)}${it.catatan ? ' &bull; <span class="text-indigo-700 font-semibold">Catatan: ' + escHtml(it.catatan) + '</span>' : ''}</div>
           </div>
           <button type="button" onclick="removeOrderCartItem(${i})" class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-bold text-[11px] hover:bg-rose-200">&times;</button>
         </div>`;
@@ -7334,7 +7335,7 @@
             }
           } else if (type === 'GL') {
             showToast('Menyiapkan General Ledger ' + activeP + ' dari Supabase...', false);
-            const r = await fetch(sbUrl + '/rest/v1/general_ledger?select=entry_date,ref_no,account_code,description,debit,credit,accounts(account_name)&period_code=eq.' + encodeURIComponent(activeP) + '&order=entry_date.asc,id.asc&limit=5000', { headers: hdrs });
+            const _rptAll = await window.vsFetchAllSbRows_(sbUrl + '/rest/v1/general_ledger?select=entry_date,ref_no,account_code,description,debit,credit,accounts(account_name)&period_code=eq.' + encodeURIComponent(activeP) + '&order=entry_date.asc,id.asc', hdrs, 1000); const r = { ok: true, json: async () => _rptAll };
             if (r.ok) {
               const rows = await r.json();
               if (!rows.length) return showToast('Belum ada transaksi General Ledger di Supabase untuk periode ' + activeP + '.', true);
@@ -10122,7 +10123,9 @@
         if (!list || !list.length) return '<tr><td colspan="2" class="py-1 pl-4 text-slate-400 italic">Tidak ada mutasi kas ' + title.toLowerCase() + '</td></tr>';
         return list.map(d => '<tr><td class="py-1 pl-4 text-slate-600">' + escHtml(d.nama) + '</td><td class="py-1 text-right ' + (d.net < 0 ? 'text-rose-600' : 'text-emerald-700') + '">' + fmtSign(d.net) + '</td></tr>').join('');
       };
+      const _cfSbOn = Boolean((localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_) && (sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1')));
       el.innerHTML =
+        (_cfSbOn ? '<div class="flex items-center justify-between mb-2 text-[11px]"><span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">&#9889; Supabase Live • ' + escHtml(window._ACTIVE_PERIOD_LABEL_ || 'DES-26') + '</span></div>' : '') +
         '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">' +
           '<div class="bg-slate-50 border rounded-xl p-3"><p class="text-[10px] text-slate-500 uppercase">Kas &amp; Bank Awal</p><p class="text-sm font-bold">' + fmtRp(cf.kasAwal) + '</p></div>' +
           '<div class="bg-slate-50 border rounded-xl p-3"><p class="text-[10px] text-slate-500 uppercase">Net Operasi (CFO)</p><p class="text-sm font-bold ' + (cf.netOperasi < 0 ? 'text-rose-600' : 'text-emerald-700') + '">' + fmtSign(cf.netOperasi) + '</p></div>' +
@@ -10252,7 +10255,7 @@
             const mapped = arr.map(m => {
               const q = Number(m.qty || 0);
               const mt = String(m.move_type || '').toUpperCase();
-              const isOut = mt === 'OUT' || q < 0;
+              const isOut = mt === 'OUT' || q < 0 || (mt === 'ADJ' && /penyesuaian\s*-|opname\s*-|\bkurang\b/i.test(String(m.notes || '')));
               const masuk = !isOut ? Math.abs(q) : 0;
               const keluar = isOut ? Math.abs(q) : 0;
               totIn += masuk; totOut += keluar;
@@ -16566,10 +16569,11 @@
         const _p = String(window._ACTIVE_PERIOD_LABEL_ || (document.getElementById('topPeriodBadge') && document.getElementById('topPeriodBadge').textContent) || 'DES-26')
           .trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
         tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-emerald-700 font-semibold">Memuat daftar penyesuaian inventory dari Supabase...</td></tr>';
-        fetch(_sbUrl + '/rest/v1/general_ledger?select=entry_date,ref_no,account_code,description,debit,credit,meta,accounts(account_name)&period_code=eq.' + encodeURIComponent(_p) + '&order=id.asc&limit=5000', {
-          headers: { 'apikey': _sbKey, 'Authorization': 'Bearer ' + _sbTok }
-        })
-          .then(r => r.json().then(d => { if (!r.ok) throw new Error((d && d.message) || ('HTTP ' + r.status)); return d; }))
+        window.vsFetchAllSbRows_(
+          _sbUrl + '/rest/v1/general_ledger?select=entry_date,ref_no,account_code,description,debit,credit,meta,accounts(account_name)&period_code=eq.' + encodeURIComponent(_p) + '&order=id.asc',
+          { 'apikey': _sbKey, 'Authorization': 'Bearer ' + _sbTok },
+          1000
+        )
           .then(data => {
             let sumD = 0, sumC = 0;
             const rows = (Array.isArray(data) ? data : []).map(x => {
@@ -17344,10 +17348,15 @@
         const period = activePeriod();
         container.innerHTML = '<div class="py-8 text-center text-xs text-emerald-700 font-semibold">&#9889; Membaca General Ledger ' + esc(period) + ' dari Supabase...</div>';
         try {
-          const r = await sbFetchJson(
-            '/rest/v1/general_ledger?select=entry_date,ref_no,account_code,description,debit,credit,meta,accounts(account_name)&period_code=eq.' +
-            encodeURIComponent(period) + '&order=id.asc&limit=5000'
+          const _glCfg = getCfg();
+          const _glT0 = performance.now();
+          const _glAll = await window.vsFetchAllSbRows_(
+            _glCfg.url + '/rest/v1/general_ledger?select=entry_date,ref_no,account_code,description,debit,credit,meta,accounts(account_name)&period_code=eq.' +
+            encodeURIComponent(period) + '&order=id.asc',
+            { 'apikey': _glCfg.key, 'Authorization': 'Bearer ' + _glCfg.tok },
+            1000
           );
+          const r = { data: _glAll, ms: Math.round(performance.now() - _glT0) };
           let sumD = 0, sumC = 0;
           const rows = (r.data || []).map(function(x) {
             const d = Number(x.debit || 0);
@@ -17931,9 +17940,13 @@
                 }
 
                 const _isMixItem = Boolean(it.isMix) || /^MIX:/i.test(desk);
+                const _rawNote = String((it && it.catatan) || catatan || '').trim();
                 let _itemNote = _isMixItem
-                  ? catatan
-                  : catatan.replace(/(?:^|[;,]\s*)Mix\s+\d+\/\d+\s*/gi, '').replace(/^[;,\s]+|[;,\s]+$/g, '').trim();
+                  ? _rawNote
+                  : _rawNote.replace(/(?:^|[;,]\s*)Mix\s+\d+\/\d+\s*/gi, '').replace(/^[;,\s]+|[;,\s]+$/g, '').trim();
+                if (items.length > 1 && postedNos.length > 0 && _itemNote.indexOf('[GRP:') === -1) {
+                  _itemNote = (_itemNote ? _itemNote + ' ' : '') + '[GRP:' + postedNos[0] + ']';
+                }
                 if (it.isRefill && !/refil+l?|tanpa\s*botol|no\s*botol|isi\s*ulang/i.test(_itemNote)) {
                   _itemNote = (_itemNote ? _itemNote + '; ' : '') + 'Refill (no botol)';
                 }
@@ -18076,6 +18089,9 @@
                   p_actor: cfg.email
                 });
               }
+              // Reset cache GL & langsung segarkan Daftar Penyesuaian
+              if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+              if (typeof loadInvAdjList === 'function') setTimeout(() => loadInvAdjList(true), 200);
               // Langsung update cache stok & UI Daftar Stok dari Supabase tanpa perlu F5
               try {
                 const _hdr = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
@@ -19499,10 +19515,43 @@
           const escFn = (typeof escHtml === 'function') ? escHtml : (s => String(s || ''));
           const rpFn = (typeof fmtRp === 'function') ? fmtRp : (n => 'Rp' + Math.round(Number(n || 0)).toLocaleString('id-ID'));
 
-          // 1. Live Laba Rugi (#acc-lr) — mutasi periode berjalan (sama dengan Dashboard & PDF LR)
+          // Cari bulan sebelumnya dari daftar periode & fetch sekali (cache)
+          const allPeriods = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.periods) && APP_DATA.periods.length)
+            ? APP_DATA.periods.map(p => String((typeof p === 'string' ? p : (p.code || p.period_code || p.label)) || '').toUpperCase().replace(/\s*•.*$/,''))
+            : ['MEI-26','JUN-26','JUL-26','AGU-26','SEP-26','OKT-26','NOV-26','DES-26'];
+          const pIdx = allPeriods.indexOf(period);
+          const prevPeriod = pIdx > 0 ? allPeriods[pIdx - 1] : '';
+          if (prevPeriod && window._SB_PREV_TB_PERIOD_ !== prevPeriod && !window._SB_PREV_TB_LOADING_) {
+            const _c = (typeof window.vsResolveSbConfig_ === 'function') ? window.vsResolveSbConfig_() : { url: '', key: '' };
+            const _t = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
+            if (_c.url && _c.key && _t) {
+              window._SB_PREV_TB_LOADING_ = true;
+              fetch(_c.url + '/rest/v1/v_trial_balance?period_code=eq.' + encodeURIComponent(prevPeriod) + '&order=account_code.asc', {
+                headers: { 'apikey': _c.key, 'Authorization': 'Bearer ' + _t }
+              }).then(r => r.json()).then(d => {
+                window._SB_PREV_TB_LOADING_ = false;
+                window._SB_PREV_TB_PERIOD_ = prevPeriod;
+                window._SB_PREV_TB_CACHE_ = Array.isArray(d) ? d : [];
+                window.vsSyncAccountingLiveFromSb_(rows);
+              }).catch(() => { window._SB_PREV_TB_LOADING_ = false; });
+            }
+          }
+          const prevRows = (window._SB_PREV_TB_PERIOD_ === prevPeriod && Array.isArray(window._SB_PREV_TB_CACHE_)) ? window._SB_PREV_TB_CACHE_ : [];
+          const prevMap = {};
+          prevRows.forEach(x => { prevMap[String(x.account_code || '').trim()] = x; });
+
+          const accLink = (code, txt) => '<a href="javascript:void(0)" onclick="window.vsJumpToGlAccount_(\'' + escFn(code) + '\')" class="hover:underline text-indigo-700 cursor-pointer">' + escFn(txt) + '</a>';
+          const diffCell = (cur, prv) => {
+            const df = Math.round((Number(cur || 0) - Number(prv || 0)) * 100) / 100;
+            const cls = df > 0 ? 'text-emerald-700' : (df < 0 ? 'text-rose-600' : 'text-slate-400');
+            return '<td class="py-1.5 text-right tabular-nums ' + cls + '">' + (df > 0 ? '+' : '') + rpFn(df) + '</td>';
+          };
+
+          // 1. Live Laba Rugi (#acc-lr) — mutasi periode berjalan + bulan sebelumnya + Over/Under
           const lrEl = document.getElementById('acc-lr');
           if (lrEl) {
             const mutOf = x => {
+              if (!x) return 0;
               const d = Number(x.total_debit || 0);
               const c = Number(x.total_credit || 0);
               return String(x.normal_balance || 'D').toUpperCase() === 'K' ? (c - d) : (d - c);
@@ -19511,88 +19560,98 @@
             rows.forEach(x => {
               const cat = String(x.category || '').toUpperCase();
               const norm = String(x.normal_balance || 'D').toUpperCase();
+              const code = String(x.account_code || '');
               const v = mutOf(x);
-              const item = { code: String(x.account_code || ''), name: String(x.account_name || ''), v };
+              const vp = mutOf(prevMap[code]);
+              const item = { code, name: String(x.account_name || ''), v, vp };
               if (cat === 'PENDAPATAN') pjl.push(item);
               else if (cat === 'HPP') hpp.push(item);
               else if (cat === 'BEBAN') bbn.push(item);
               else if (cat === 'LAINNYA') { if (norm === 'K') pl.push(item); else bl.push(item); }
             });
-            const sumV = arr => arr.reduce((a, b) => a + b.v, 0);
-            const pjlTot = sumV(pjl), hppTot = sumV(hpp), lk = pjlTot - hppTot;
-            const bbnTot = sumV(bbn), plTot = sumV(pl), blTot = sumV(bl);
-            const lb = lk - bbnTot + plTot - blTot;
-            const margin = pjlTot > 0 ? ((lk / pjlTot) * 100).toFixed(1) : '0.0';
-            const trAcc = (it) => '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono text-slate-500">' + escFn(it.code) + '</td><td class="py-1.5 pr-2">' + escFn(it.name) + '</td><td class="py-1.5 text-right tabular-nums">' + rpFn(it.v) + '</td></tr>';
-            const trSum = (lbl, val, cls) => '<tr class="' + (cls || 'bg-slate-100/80 font-bold') + '"><td colspan="2" class="py-2 px-1">' + escFn(lbl) + '</td><td class="py-2 text-right tabular-nums">' + rpFn(val) + '</td></tr>';
+            const sumV = (arr, k) => arr.reduce((a, b) => a + Number(b[k] || 0), 0);
+            const pjlT = sumV(pjl,'v'), pjlP = sumV(pjl,'vp');
+            const hppT = sumV(hpp,'v'), hppP = sumV(hpp,'vp');
+            const lk = pjlT - hppT, lkP = pjlP - hppP;
+            const bbnT = sumV(bbn,'v'), bbnP = sumV(bbn,'vp');
+            const plT = sumV(pl,'v'), plP = sumV(pl,'vp');
+            const blT = sumV(bl,'v'), blP = sumV(bl,'vp');
+            const lb = lk - bbnT + plT - blT, lbP = lkP - bbnP + plP - blP;
+            const margin = pjlT > 0 ? ((lk / pjlT) * 100).toFixed(1) : '0.0';
+            const trAcc = (it) => '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono">' + accLink(it.code, it.code) + '</td><td class="py-1.5 pr-2">' + accLink(it.code, it.name) + '</td><td class="py-1.5 text-right tabular-nums text-slate-500">' + rpFn(it.vp) + '</td><td class="py-1.5 text-right tabular-nums font-semibold">' + rpFn(it.v) + '</td>' + diffCell(it.v, it.vp) + '</tr>';
+            const trSum = (lbl, val, prv, cls) => '<tr class="' + (cls || 'bg-slate-100/80 font-bold') + '"><td colspan="2" class="py-2 px-1">' + escFn(lbl) + '</td><td class="py-2 text-right tabular-nums text-slate-600">' + rpFn(prv) + '</td><td class="py-2 text-right tabular-nums">' + rpFn(val) + '</td>' + diffCell(val, prv) + '</tr>';
 
             lrEl.innerHTML =
               '<div class="flex flex-wrap items-center justify-between gap-2 mb-3 text-[11px]">' +
                 '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">&#9889; Supabase Live • ' + escFn(period) + '</span>' +
-                '<span class="text-slate-500">Margin Kotor: <b class="text-slate-800">' + margin + '%</b> &bull; Mutasi periode berjalan</span>' +
+                '<span class="text-slate-500">Margin Kotor: <b class="text-slate-800">' + margin + '%</b> &bull; Klik kode/nama akun untuk buka GL</span>' +
               '</div>' +
               '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="text-slate-500 border-b"><tr>' +
-                '<th class="py-2 pr-2 w-24">Kode</th><th class="py-2 pr-2">Uraian Akun</th><th class="py-2 text-right">' + escFn(period) + '</th>' +
+                '<th class="py-2 pr-2 w-24">Kode</th><th class="py-2 pr-2">Uraian Akun</th><th class="py-2 text-right">' + escFn(prevPeriod || 'Bln Lalu') + '</th><th class="py-2 text-right">' + escFn(period) + '</th><th class="py-2 text-right">Over / Under</th>' +
               '</tr></thead><tbody class="divide-y">' +
                 pjl.map(trAcc).join('') +
-                trSum('TOTAL PENDAPATAN', pjlTot, 'bg-emerald-50 text-emerald-900 font-bold') +
+                trSum('TOTAL PENDAPATAN', pjlT, pjlP, 'bg-emerald-50 text-emerald-900 font-bold') +
                 hpp.map(trAcc).join('') +
-                trSum('TOTAL HPP', hppTot, 'bg-slate-100 font-bold') +
-                trSum('LABA KOTOR', lk, 'bg-indigo-50 text-indigo-900 font-bold') +
+                trSum('TOTAL HPP', hppT, hppP, 'bg-slate-100 font-bold') +
+                trSum('LABA KOTOR', lk, lkP, 'bg-indigo-50 text-indigo-900 font-bold') +
                 bbn.map(trAcc).join('') +
-                trSum('TOTAL BEBAN OPERASIONAL', bbnTot, 'bg-slate-100 font-bold') +
+                trSum('TOTAL BEBAN OPERASIONAL', bbnT, bbnP, 'bg-slate-100 font-bold') +
                 pl.map(trAcc).join('') +
-                (pl.length ? trSum('TOTAL PENDAPATAN LAIN-LAIN', plTot, 'bg-slate-50 font-semibold') : '') +
+                (pl.length ? trSum('TOTAL PENDAPATAN LAIN-LAIN', plT, plP, 'bg-slate-50 font-semibold') : '') +
                 bl.map(trAcc).join('') +
-                (bl.length ? trSum('TOTAL BEBAN LAIN-LAIN', blTot, 'bg-slate-50 font-semibold') : '') +
-                trSum('LABA BERSIH', lb, 'bg-emerald-100 text-emerald-950 font-extrabold text-sm') +
+                (bl.length ? trSum('TOTAL BEBAN LAIN-LAIN', blT, blP, 'bg-slate-50 font-semibold') : '') +
+                trSum('LABA BERSIH', lb, lbP, 'bg-emerald-100 text-emerald-950 font-extrabold text-sm') +
               '</tbody></table></div>';
           }
 
-          // 2. Live Neraca (#acc-neraca) — ending_balance + Laba Berjalan agar balance
+          // 2. Live Neraca (#acc-neraca) — ending_balance + bulan sebelumnya + Perubahan
           const nrEl = document.getElementById('acc-neraca');
           if (nrEl) {
             const aset = [], kew = [], eku = [];
             let pjlE = 0, hppE = 0, bbnE = 0, plE = 0, blE = 0;
+            let pjlP = 0, hppP = 0, bbnP = 0, plP = 0, blP = 0;
             rows.forEach(x => {
               const cat = String(x.category || '').toUpperCase();
               const norm = String(x.normal_balance || 'D').toUpperCase();
+              const code = String(x.account_code || '');
               const v = Number(x.ending_balance || 0);
-              const item = { code: String(x.account_code || ''), name: String(x.account_name || ''), v };
+              const vp = prevMap[code] ? Number(prevMap[code].ending_balance || 0) : 0;
+              const item = { code, name: String(x.account_name || ''), v, vp };
               if (cat === 'ASET') aset.push(item);
               else if (cat === 'KEWAJIBAN' || cat === 'LIABILITAS') kew.push(item);
               else if (cat === 'EKUITAS') eku.push(item);
-              else if (cat === 'PENDAPATAN') pjlE += v;
-              else if (cat === 'HPP') hppE += v;
-              else if (cat === 'BEBAN') bbnE += v;
-              else if (cat === 'LAINNYA') { if (norm === 'K') plE += v; else blE += v; }
+              else if (cat === 'PENDAPATAN') { pjlE += v; pjlP += vp; }
+              else if (cat === 'HPP') { hppE += v; hppP += vp; }
+              else if (cat === 'BEBAN') { bbnE += v; bbnP += vp; }
+              else if (cat === 'LAINNYA') { if (norm === 'K') { plE += v; plP += vp; } else { blE += v; blP += vp; } }
             });
-            const sumV = arr => arr.reduce((a, b) => a + b.v, 0);
-            const totAset = sumV(aset);
-            const totKew = sumV(kew);
-            const totEku = sumV(eku);
-            const labaBerjalan = pjlE - hppE - bbnE + plE - blE;
-            const totPasiva = totKew + totEku + labaBerjalan;
-            const selisih = Math.round((totAset - totPasiva) * 100) / 100;
-            const trAcc = (it) => '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono text-slate-500">' + escFn(it.code) + '</td><td class="py-1.5 pr-2">' + escFn(it.name) + '</td><td class="py-1.5 text-right tabular-nums">' + rpFn(it.v) + '</td></tr>';
-            const trSum = (lbl, val, cls) => '<tr class="' + (cls || 'bg-slate-100/80 font-bold') + '"><td colspan="2" class="py-2 px-1">' + escFn(lbl) + '</td><td class="py-2 text-right tabular-nums">' + rpFn(val) + '</td></tr>';
+            const sumV = (arr, k) => arr.reduce((a, b) => a + Number(b[k] || 0), 0);
+            const totAset = sumV(aset,'v'), totAsetP = sumV(aset,'vp');
+            const totKew = sumV(kew,'v'), totKewP = sumV(kew,'vp');
+            const totEku = sumV(eku,'v'), totEkuP = sumV(eku,'vp');
+            const lbCur = pjlE - hppE - bbnE + plE - blE;
+            const lbPrv = pjlP - hppP - bbnP + plP - blP;
+            const totPas = totKew + totEku + lbCur, totPasP = totKewP + totEkuP + lbPrv;
+            const selisih = Math.round((totAset - totPas) * 100) / 100;
+            const trAcc = (it) => '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono">' + accLink(it.code, it.code) + '</td><td class="py-1.5 pr-2">' + accLink(it.code, it.name) + '</td><td class="py-1.5 text-right tabular-nums text-slate-500">' + rpFn(it.vp) + '</td><td class="py-1.5 text-right tabular-nums font-semibold">' + rpFn(it.v) + '</td>' + diffCell(it.v, it.vp) + '</tr>';
+            const trSum = (lbl, val, prv, cls) => '<tr class="' + (cls || 'bg-slate-100/80 font-bold') + '"><td colspan="2" class="py-2 px-1">' + escFn(lbl) + '</td><td class="py-2 text-right tabular-nums text-slate-600">' + rpFn(prv) + '</td><td class="py-2 text-right tabular-nums">' + rpFn(val) + '</td>' + diffCell(val, prv) + '</tr>';
 
             nrEl.innerHTML =
               '<div class="flex flex-wrap items-center justify-between gap-2 mb-3 text-[11px]">' +
                 '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">&#9889; Supabase Live • ' + escFn(period) + '</span>' +
-                '<span class="text-slate-600">Selisih Neraca: <b class="' + (Math.abs(selisih) < 0.01 ? 'text-emerald-700' : 'text-rose-600') + '">' + rpFn(selisih) + '</b></span>' +
+                '<span class="text-slate-600">Selisih Neraca: <b class="' + (Math.abs(selisih) < 0.01 ? 'text-emerald-700' : 'text-rose-600') + '">' + rpFn(selisih) + '</b> &bull; Klik kode/nama akun untuk buka GL</span>' +
               '</div>' +
               '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="text-slate-500 border-b"><tr>' +
-                '<th class="py-2 pr-2 w-24">Kode</th><th class="py-2 pr-2">Uraian Akun</th><th class="py-2 text-right">' + escFn(period) + '</th>' +
+                '<th class="py-2 pr-2 w-24">Kode</th><th class="py-2 pr-2">Uraian Akun</th><th class="py-2 text-right">' + escFn(prevPeriod || 'Bln Lalu') + '</th><th class="py-2 text-right">' + escFn(period) + '</th><th class="py-2 text-right">Perubahan</th>' +
               '</tr></thead><tbody class="divide-y">' +
                 aset.map(trAcc).join('') +
-                trSum('TOTAL ASET', totAset, 'bg-indigo-50 text-indigo-900 font-bold') +
+                trSum('TOTAL ASET', totAset, totAsetP, 'bg-indigo-50 text-indigo-900 font-bold') +
                 kew.map(trAcc).join('') +
-                trSum('TOTAL KEWAJIBAN', totKew, 'bg-slate-100 font-bold') +
+                trSum('TOTAL KEWAJIBAN', totKew, totKewP, 'bg-slate-100 font-bold') +
                 eku.map(trAcc).join('') +
-                '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono text-slate-500">—</td><td class="py-1.5 pr-2 font-semibold">LABA BERJALAN (KUMULATIF)</td><td class="py-1.5 text-right tabular-nums font-semibold">' + rpFn(labaBerjalan) + '</td></tr>' +
-                trSum('TOTAL EKUITAS & LABA', totEku + labaBerjalan, 'bg-slate-100 font-bold') +
-                trSum('TOTAL KEWAJIBAN & EKUITAS', totPasiva, 'bg-emerald-100 text-emerald-950 font-extrabold text-sm') +
+                '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono text-slate-500">—</td><td class="py-1.5 pr-2 font-semibold">LABA BERJALAN (KUMULATIF)</td><td class="py-1.5 text-right tabular-nums text-slate-500">' + rpFn(lbPrv) + '</td><td class="py-1.5 text-right tabular-nums font-semibold">' + rpFn(lbCur) + '</td>' + diffCell(lbCur, lbPrv) + '</tr>' +
+                trSum('TOTAL EKUITAS & LABA', totEku + lbCur, totEkuP + lbPrv, 'bg-slate-100 font-bold') +
+                trSum('TOTAL KEWAJIBAN & EKUITAS', totPas, totPasP, 'bg-emerald-100 text-emerald-950 font-extrabold text-sm') +
               '</tbody></table></div>';
           }
         } catch (err) { console.warn('[vsSyncAccountingLive]', err); }
@@ -19662,6 +19721,39 @@
           const varTb = Math.round((sumD - sumC) * 100) / 100;
           kasBox.innerHTML = [['Selisih TB (DB)', fmtRp(varTb)], ['Selisih GL (DB)', fmtRp(varTb)], ['Sumber Data', 'Supabase Live']]
             .map(r => '<div class="flex justify-between py-1.5 border-b last:border-0"><span class="text-slate-600">' + r[0] + '</span><b>' + r[1] + '</b></div>').join('');
+        }
+        // Sinkronkan APP_DATA.kpi, Trend live row, CaLK, Mitra/Kerjasama & TaxRecap agar 1 sumber kebenaran!
+        if (typeof APP_DATA !== 'undefined' && APP_DATA) {
+          APP_DATA.kpi = Object.assign({}, APP_DATA.kpi || {}, {
+            penjualan: pjl, hpp: hpp, labaKotor: lk, beban: bbn, labaBersih: lb,
+            totalPembelian: totBeli, diskonPembelian: diskBeli,
+            shopeePay: shopee, seaBank: seabank, piutang: piutang,
+            spayLater: spay, persediaan: persediaan, alatPerlengkapan: alat
+          });
+          const _curP = (typeof activePeriod === 'function') ? activePeriod() : 'DES-26';
+          if (Array.isArray(APP_DATA.trendData) && APP_DATA.trendData.length) {
+            const _tHit = APP_DATA.trendData.find(t => String(t.periode || '').toUpperCase().indexOf(_curP.split('-')[0]) !== -1 || t.isLive);
+            if (_tHit) {
+              _tHit.penjualan = pjl;
+              _tHit.hpp = hpp;
+              _tHit.labaKotor = lk;
+              _tHit.beban = bbn;
+              _tHit.labaBersih = lb;
+              _tHit.totalPembelian = totBeli;
+            }
+          }
+          if (APP_DATA.taxRecap && Array.isArray(APP_DATA.taxRecap.rows)) {
+            const _tr = APP_DATA.taxRecap.rows.find(x => String(x.periode || '').toUpperCase().indexOf(_curP.split('-')[0]) !== -1);
+            if (_tr) {
+              _tr.omzet = pjl;
+              _tr.dpp = pjl;
+              _tr.pph = Math.round(pjl * 0.005);
+            }
+          }
+          try { if (typeof renderTrend === 'function') renderTrend(); } catch (_) {}
+          try { if (typeof renderKerjasamaPage === 'function') renderKerjasamaPage(); } catch (_) {}
+          try { if (typeof renderCaLKPanel === 'function') renderCaLKPanel(); } catch (_) {}
+          try { if (typeof renderTaxRecapPanel === 'function') renderTaxRecapPanel(); } catch (_) {}
         }
         if (typeof window.vsSyncAccountingLiveFromSb_ === 'function') window.vsSyncAccountingLiveFromSb_(rows);
       };
@@ -20684,5 +20776,42 @@
       };
     })();
   </script>
+<script>
+  window.vsFetchAllSbRows_ = async function(baseUrl, headers, pageSize) {
+    const size = pageSize || 1000;
+    const all = [];
+    let offset = 0;
+    const sep = baseUrl.indexOf('?') === -1 ? '?' : '&';
+    const cleanBase = baseUrl.replace(/([?&])(limit|offset)=[^&]*/g, '$1').replace(/[?&]+$/g, '').replace(/\?&/, '?').replace(/&&+/g, '&');
+    while (offset < 50000) {
+      const s = cleanBase.indexOf('?') === -1 ? '?' : '&';
+      const res = await fetch(cleanBase + s + 'limit=' + size + '&offset=' + offset, { headers: headers });
+      const data = await res.json().catch(() => []);
+      if (!res.ok) throw new Error((data && data.message) || ('HTTP ' + res.status));
+      if (!Array.isArray(data) || !data.length) break;
+      for (let i = 0; i < data.length; i++) all.push(data[i]);
+      if (data.length < size) break;
+      offset += size;
+    }
+    return all;
+  };
+
+  window.vsJumpToGlAccount_ = function(code) {
+    const q = String(code || '').trim();
+    if (!q) return;
+    window._PENDING_GL_QUERY_ = q;
+    if (typeof navTo === 'function') navTo('accounting');
+    setTimeout(() => {
+      if (typeof switchAccTab === 'function') switchAccTab('gl');
+      const inp = document.getElementById('glSearchInput') || document.querySelector('#acc-gl input[type="search"], #acc-gl input[type="text"]');
+      if (inp) {
+        inp.value = q;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      } else if (typeof loadFullGLTable === 'function') {
+        loadFullGLTable(false);
+      }
+    }, 120);
+  };
+</script>
 </body>
 </html>
