@@ -11838,7 +11838,7 @@
         renderFullGLTable(FULL_GL_CACHE, _pq || undefined);
         return;
       }
-      if (typeof window.vsIsFastModeActive_ === 'function' && window.vsIsFastModeActive_() && !isDemoMode_()) {
+      if ((Boolean((localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_) && (sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1')))) && typeof window.vsSbLoadFullGL_ === 'function' && !isDemoMode_()) {
         window.vsSbLoadFullGL_(container, force);
         return;
       }
@@ -19578,8 +19578,8 @@
             const blT = sumV(bl,'v'), blP = sumV(bl,'vp');
             const lb = lk - bbnT + plT - blT, lbP = lkP - bbnP + plP - blP;
             const margin = pjlT > 0 ? ((lk / pjlT) * 100).toFixed(1) : '0.0';
-            const trAcc = (it) => '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono">' + accLink(it.code, it.code) + '</td><td class="py-1.5 pr-2">' + accLink(it.code, it.name) + '</td><td class="py-1.5 text-right tabular-nums text-slate-500">' + rpFn(it.vp) + '</td><td class="py-1.5 text-right tabular-nums font-semibold">' + rpFn(it.v) + '</td>' + diffCell(it.v, it.vp) + '</tr>';
-            const trSum = (lbl, val, prv, cls) => '<tr class="' + (cls || 'bg-slate-100/80 font-bold') + '"><td colspan="2" class="py-2 px-1">' + escFn(lbl) + '</td><td class="py-2 text-right tabular-nums text-slate-600">' + rpFn(prv) + '</td><td class="py-2 text-right tabular-nums">' + rpFn(val) + '</td>' + diffCell(val, prv) + '</tr>';
+            const trAcc = (it) => '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono">' + accLink(it.code, it.code) + '</td><td class="py-1.5 pr-2">' + accLink(it.code, it.name) + '</td><td class="py-1.5 text-right tabular-nums font-semibold">' + rpFn(it.v) + '</td><td class="py-1.5 text-right tabular-nums text-slate-500">' + rpFn(it.vp) + '</td>' + diffCell(it.v, it.vp) + '</tr>';
+            const trSum = (lbl, val, prv, cls) => '<tr class="' + (cls || 'bg-slate-100/80 font-bold') + '"><td colspan="2" class="py-2 px-1">' + escFn(lbl) + '</td><td class="py-2 text-right tabular-nums">' + rpFn(val) + '</td><td class="py-2 text-right tabular-nums text-slate-600">' + rpFn(prv) + '</td>' + diffCell(val, prv) + '</tr>';
 
             lrEl.innerHTML =
               '<div class="flex flex-wrap items-center justify-between gap-2 mb-3 text-[11px]">' +
@@ -19587,7 +19587,7 @@
                 '<span class="text-slate-500">Margin Kotor: <b class="text-slate-800">' + margin + '%</b> &bull; Klik kode/nama akun untuk buka GL</span>' +
               '</div>' +
               '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="text-slate-500 border-b"><tr>' +
-                '<th class="py-2 pr-2 w-24">Kode</th><th class="py-2 pr-2">Uraian Akun</th><th class="py-2 text-right">' + escFn(prevPeriod || 'Bln Lalu') + '</th><th class="py-2 text-right">' + escFn(period) + '</th><th class="py-2 text-right">Over / Under</th>' +
+                '<th class="py-2 pr-2 w-24">Kode</th><th class="py-2 pr-2">Uraian Akun</th><th class="py-2 text-right">' + escFn(period) + '</th><th class="py-2 text-right">' + escFn(prevPeriod || 'Bln Lalu') + '</th><th class="py-2 text-right">Over / Under</th>' +
               '</tr></thead><tbody class="divide-y">' +
                 pjl.map(trAcc).join('') +
                 trSum('TOTAL PENDAPATAN', pjlT, pjlP, 'bg-emerald-50 text-emerald-900 font-bold') +
@@ -19633,8 +19633,8 @@
             const lbPrv = pjlP - hppP - bbnP + plP - blP;
             const totPas = totKew + totEku + lbCur, totPasP = totKewP + totEkuP + lbPrv;
             const selisih = Math.round((totAset - totPas) * 100) / 100;
-            const trAcc = (it) => '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono">' + accLink(it.code, it.code) + '</td><td class="py-1.5 pr-2">' + accLink(it.code, it.name) + '</td><td class="py-1.5 text-right tabular-nums text-slate-500">' + rpFn(it.vp) + '</td><td class="py-1.5 text-right tabular-nums font-semibold">' + rpFn(it.v) + '</td>' + diffCell(it.v, it.vp) + '</tr>';
-            const trSum = (lbl, val, prv, cls) => '<tr class="' + (cls || 'bg-slate-100/80 font-bold') + '"><td colspan="2" class="py-2 px-1">' + escFn(lbl) + '</td><td class="py-2 text-right tabular-nums text-slate-600">' + rpFn(prv) + '</td><td class="py-2 text-right tabular-nums">' + rpFn(val) + '</td>' + diffCell(val, prv) + '</tr>';
+            const trAcc = (it) => '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono">' + accLink(it.code, it.code) + '</td><td class="py-1.5 pr-2">' + accLink(it.code, it.name) + '</td><td class="py-1.5 text-right tabular-nums font-semibold">' + rpFn(it.v) + '</td><td class="py-1.5 text-right tabular-nums text-slate-500">' + rpFn(it.vp) + '</td>' + diffCell(it.v, it.vp) + '</tr>';
+            const trSum = (lbl, val, prv, cls) => '<tr class="' + (cls || 'bg-slate-100/80 font-bold') + '"><td colspan="2" class="py-2 px-1">' + escFn(lbl) + '</td><td class="py-2 text-right tabular-nums">' + rpFn(val) + '</td><td class="py-2 text-right tabular-nums text-slate-600">' + rpFn(prv) + '</td>' + diffCell(val, prv) + '</tr>';
 
             nrEl.innerHTML =
               '<div class="flex flex-wrap items-center justify-between gap-2 mb-3 text-[11px]">' +
@@ -19642,14 +19642,14 @@
                 '<span class="text-slate-600">Selisih Neraca: <b class="' + (Math.abs(selisih) < 0.01 ? 'text-emerald-700' : 'text-rose-600') + '">' + rpFn(selisih) + '</b> &bull; Klik kode/nama akun untuk buka GL</span>' +
               '</div>' +
               '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="text-slate-500 border-b"><tr>' +
-                '<th class="py-2 pr-2 w-24">Kode</th><th class="py-2 pr-2">Uraian Akun</th><th class="py-2 text-right">' + escFn(prevPeriod || 'Bln Lalu') + '</th><th class="py-2 text-right">' + escFn(period) + '</th><th class="py-2 text-right">Perubahan</th>' +
+                '<th class="py-2 pr-2 w-24">Kode</th><th class="py-2 pr-2">Uraian Akun</th><th class="py-2 text-right">' + escFn(period) + '</th><th class="py-2 text-right">' + escFn(prevPeriod || 'Bln Lalu') + '</th><th class="py-2 text-right">Perubahan</th>' +
               '</tr></thead><tbody class="divide-y">' +
                 aset.map(trAcc).join('') +
                 trSum('TOTAL ASET', totAset, totAsetP, 'bg-indigo-50 text-indigo-900 font-bold') +
                 kew.map(trAcc).join('') +
                 trSum('TOTAL KEWAJIBAN', totKew, totKewP, 'bg-slate-100 font-bold') +
                 eku.map(trAcc).join('') +
-                '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono text-slate-500">—</td><td class="py-1.5 pr-2 font-semibold">LABA BERJALAN (KUMULATIF)</td><td class="py-1.5 text-right tabular-nums text-slate-500">' + rpFn(lbPrv) + '</td><td class="py-1.5 text-right tabular-nums font-semibold">' + rpFn(lbCur) + '</td>' + diffCell(lbCur, lbPrv) + '</tr>' +
+                '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono text-slate-500">—</td><td class="py-1.5 pr-2 font-semibold">LABA BERJALAN (KUMULATIF)</td><td class="py-1.5 text-right tabular-nums font-semibold">' + rpFn(lbCur) + '</td><td class="py-1.5 text-right tabular-nums text-slate-500">' + rpFn(lbPrv) + '</td>' + diffCell(lbCur, lbPrv) + '</tr>' +
                 trSum('TOTAL EKUITAS & LABA', totEku + lbCur, totEkuP + lbPrv, 'bg-slate-100 font-bold') +
                 trSum('TOTAL KEWAJIBAN & EKUITAS', totPas, totPasP, 'bg-emerald-100 text-emerald-950 font-extrabold text-sm') +
               '</tbody></table></div>';
