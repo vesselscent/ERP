@@ -18941,6 +18941,113 @@
         });
         if (added > 0 && typeof renderPurListTable === 'function') renderPurListTable();
       };
+      window.vsSyncAccountingLiveFromSb_ = function(tbRows) {
+        try {
+          const rows = Array.isArray(tbRows) ? tbRows : (Array.isArray(window._SB_TB_CACHE_) ? window._SB_TB_CACHE_ : []);
+          if (!rows.length) return;
+          const period = (typeof activePeriod === 'function') ? activePeriod() : 'DES-26';
+          const escFn = (typeof escHtml === 'function') ? escHtml : (s => String(s || ''));
+          const rpFn = (typeof fmtRp === 'function') ? fmtRp : (n => 'Rp' + Math.round(Number(n || 0)).toLocaleString('id-ID'));
+
+          // 1. Live Laba Rugi (#acc-lr) — mutasi periode berjalan (sama dengan Dashboard & PDF LR)
+          const lrEl = document.getElementById('acc-lr');
+          if (lrEl) {
+            const mutOf = x => {
+              const d = Number(x.total_debit || 0);
+              const c = Number(x.total_credit || 0);
+              return String(x.normal_balance || 'D').toUpperCase() === 'K' ? (c - d) : (d - c);
+            };
+            const pjl = [], hpp = [], bbn = [], pl = [], bl = [];
+            rows.forEach(x => {
+              const cat = String(x.category || '').toUpperCase();
+              const norm = String(x.normal_balance || 'D').toUpperCase();
+              const v = mutOf(x);
+              const item = { code: String(x.account_code || ''), name: String(x.account_name || ''), v };
+              if (cat === 'PENDAPATAN') pjl.push(item);
+              else if (cat === 'HPP') hpp.push(item);
+              else if (cat === 'BEBAN') bbn.push(item);
+              else if (cat === 'LAINNYA') { if (norm === 'K') pl.push(item); else bl.push(item); }
+            });
+            const sumV = arr => arr.reduce((a, b) => a + b.v, 0);
+            const pjlTot = sumV(pjl), hppTot = sumV(hpp), lk = pjlTot - hppTot;
+            const bbnTot = sumV(bbn), plTot = sumV(pl), blTot = sumV(bl);
+            const lb = lk - bbnTot + plTot - blTot;
+            const margin = pjlTot > 0 ? ((lk / pjlTot) * 100).toFixed(1) : '0.0';
+            const trAcc = (it) => '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono text-slate-500">' + escFn(it.code) + '</td><td class="py-1.5 pr-2">' + escFn(it.name) + '</td><td class="py-1.5 text-right tabular-nums">' + rpFn(it.v) + '</td></tr>';
+            const trSum = (lbl, val, cls) => '<tr class="' + (cls || 'bg-slate-100/80 font-bold') + '"><td colspan="2" class="py-2 px-1">' + escFn(lbl) + '</td><td class="py-2 text-right tabular-nums">' + rpFn(val) + '</td></tr>';
+
+            lrEl.innerHTML =
+              '<div class="flex flex-wrap items-center justify-between gap-2 mb-3 text-[11px]">' +
+                '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">&#9889; Supabase Live • ' + escFn(period) + '</span>' +
+                '<span class="text-slate-500">Margin Kotor: <b class="text-slate-800">' + margin + '%</b> &bull; Mutasi periode berjalan</span>' +
+              '</div>' +
+              '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="text-slate-500 border-b"><tr>' +
+                '<th class="py-2 pr-2 w-24">Kode</th><th class="py-2 pr-2">Uraian Akun</th><th class="py-2 text-right">' + escFn(period) + '</th>' +
+              '</tr></thead><tbody class="divide-y">' +
+                pjl.map(trAcc).join('') +
+                trSum('TOTAL PENDAPATAN', pjlTot, 'bg-emerald-50 text-emerald-900 font-bold') +
+                hpp.map(trAcc).join('') +
+                trSum('TOTAL HPP', hppTot, 'bg-slate-100 font-bold') +
+                trSum('LABA KOTOR', lk, 'bg-indigo-50 text-indigo-900 font-bold') +
+                bbn.map(trAcc).join('') +
+                trSum('TOTAL BEBAN OPERASIONAL', bbnTot, 'bg-slate-100 font-bold') +
+                pl.map(trAcc).join('') +
+                (pl.length ? trSum('TOTAL PENDAPATAN LAIN-LAIN', plTot, 'bg-slate-50 font-semibold') : '') +
+                bl.map(trAcc).join('') +
+                (bl.length ? trSum('TOTAL BEBAN LAIN-LAIN', blTot, 'bg-slate-50 font-semibold') : '') +
+                trSum('LABA BERSIH', lb, 'bg-emerald-100 text-emerald-950 font-extrabold text-sm') +
+              '</tbody></table></div>';
+          }
+
+          // 2. Live Neraca (#acc-neraca) — ending_balance + Laba Berjalan agar balance
+          const nrEl = document.getElementById('acc-neraca');
+          if (nrEl) {
+            const aset = [], kew = [], eku = [];
+            let pjlE = 0, hppE = 0, bbnE = 0, plE = 0, blE = 0;
+            rows.forEach(x => {
+              const cat = String(x.category || '').toUpperCase();
+              const norm = String(x.normal_balance || 'D').toUpperCase();
+              const v = Number(x.ending_balance || 0);
+              const item = { code: String(x.account_code || ''), name: String(x.account_name || ''), v };
+              if (cat === 'ASET') aset.push(item);
+              else if (cat === 'KEWAJIBAN' || cat === 'LIABILITAS') kew.push(item);
+              else if (cat === 'EKUITAS') eku.push(item);
+              else if (cat === 'PENDAPATAN') pjlE += v;
+              else if (cat === 'HPP') hppE += v;
+              else if (cat === 'BEBAN') bbnE += v;
+              else if (cat === 'LAINNYA') { if (norm === 'K') plE += v; else blE += v; }
+            });
+            const sumV = arr => arr.reduce((a, b) => a + b.v, 0);
+            const totAset = sumV(aset);
+            const totKew = sumV(kew);
+            const totEku = sumV(eku);
+            const labaBerjalan = pjlE - hppE - bbnE + plE - blE;
+            const totPasiva = totKew + totEku + labaBerjalan;
+            const selisih = Math.round((totAset - totPasiva) * 100) / 100;
+            const trAcc = (it) => '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono text-slate-500">' + escFn(it.code) + '</td><td class="py-1.5 pr-2">' + escFn(it.name) + '</td><td class="py-1.5 text-right tabular-nums">' + rpFn(it.v) + '</td></tr>';
+            const trSum = (lbl, val, cls) => '<tr class="' + (cls || 'bg-slate-100/80 font-bold') + '"><td colspan="2" class="py-2 px-1">' + escFn(lbl) + '</td><td class="py-2 text-right tabular-nums">' + rpFn(val) + '</td></tr>';
+
+            nrEl.innerHTML =
+              '<div class="flex flex-wrap items-center justify-between gap-2 mb-3 text-[11px]">' +
+                '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">&#9889; Supabase Live • ' + escFn(period) + '</span>' +
+                '<span class="text-slate-600">Selisih Neraca: <b class="' + (Math.abs(selisih) < 0.01 ? 'text-emerald-700' : 'text-rose-600') + '">' + rpFn(selisih) + '</b></span>' +
+              '</div>' +
+              '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="text-slate-500 border-b"><tr>' +
+                '<th class="py-2 pr-2 w-24">Kode</th><th class="py-2 pr-2">Uraian Akun</th><th class="py-2 text-right">' + escFn(period) + '</th>' +
+              '</tr></thead><tbody class="divide-y">' +
+                aset.map(trAcc).join('') +
+                trSum('TOTAL ASET', totAset, 'bg-indigo-50 text-indigo-900 font-bold') +
+                kew.map(trAcc).join('') +
+                trSum('TOTAL KEWAJIBAN', totKew, 'bg-slate-100 font-bold') +
+                eku.map(trAcc).join('') +
+                '<tr class="hover:bg-slate-50"><td class="py-1.5 pr-2 font-mono text-slate-500">—</td><td class="py-1.5 pr-2 font-semibold">LABA BERJALAN (KUMULATIF)</td><td class="py-1.5 text-right tabular-nums font-semibold">' + rpFn(labaBerjalan) + '</td></tr>' +
+                trSum('TOTAL EKUITAS & LABA', totEku + labaBerjalan, 'bg-slate-100 font-bold') +
+                trSum('TOTAL KEWAJIBAN & EKUITAS', totPasiva, 'bg-emerald-100 text-emerald-950 font-extrabold text-sm') +
+              '</tbody></table></div>';
+          }
+        } catch (err) { console.warn('[vsSyncAccountingLive]', err); }
+      };
+
       window.vsSyncDashboardKpiFromTb_ = function(tbRows) {
         const rows = Array.isArray(tbRows) ? tbRows : (Array.isArray(window._SB_TB_CACHE_) ? window._SB_TB_CACHE_ : []);
         if (!rows.length) return;
@@ -19006,6 +19113,7 @@
           kasBox.innerHTML = [['Selisih TB (DB)', fmtRp(varTb)], ['Selisih GL (DB)', fmtRp(varTb)], ['Sumber Data', 'Supabase Live']]
             .map(r => '<div class="flex justify-between py-1.5 border-b last:border-0"><span class="text-slate-600">' + r[0] + '</span><b>' + r[1] + '</b></div>').join('');
         }
+        if (typeof window.vsSyncAccountingLiveFromSb_ === 'function') window.vsSyncAccountingLiveFromSb_(rows);
       };
       window.vsMergeSbAssetsIntoAppData_ = function(sbRows) {
         try {
