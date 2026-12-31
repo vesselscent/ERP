@@ -4120,9 +4120,6 @@
           <div><h2 class="text-xl font-bold text-slate-900">Report</h2><p class="text-xs text-slate-500">Cetak laporan keuangan PDF, unduh data CSV/Excel, atau cetak list aroma siap kirim ke customer</p></div>
           <div class="vs-period-bar flex flex-wrap items-center gap-2"></div>
         </div>
-        <div class="vs-closed-only no-print items-center gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 text-xs font-semibold">
-          <span>&#128274; Periode ini berstatus <b>CLOSED (Read-Only)</b> — data historis siap dilihat &amp; dicetak PDF.</span>
-        </div>
 
         <div id="exp-panel-keuangan" class="exp-panel no-print bg-white rounded-2xl border p-4 space-y-2.5">
           <h3 class="text-sm font-bold text-slate-900">Cetak Laporan Keuangan (PDF Formal)</h3>
@@ -7303,7 +7300,7 @@
       return '<table class="rpt-table"><thead><tr><th>Uraian Akun</th><th class="num">' + escHtml(window._ACTIVE_PERIOD_LABEL_ || 'DES-26') + '</th><th class="num">' + escHtml(window._PREV_PERIOD_LABEL_ || 'NOV-26') + '</th><th class="num">' + escHtml(diffHeader || 'Perubahan') + '</th></tr></thead><tbody>' + body + '</tbody></table>';
     }
     async function printFinancialReport(type) {
-      const activeP = String(window._ACTIVE_PERIOD_LABEL_ || (document.getElementById('topPeriodBadge') && document.getElementById('topPeriodBadge').textContent) || 'DES-26').trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+      const activeP = String(window._REPORT_PERIOD_LABEL_ || window._ACTIVE_PERIOD_LABEL_ || (document.getElementById('topPeriodBadge') && document.getElementById('topPeriodBadge').textContent) || 'DES-26').trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
       const sbUrl = (localStorage.getItem('vs_sb_url_v1') || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
       const sbKey = localStorage.getItem('vs_sb_pub_v1') || '';
       const sbTok = sessionStorage.getItem('vs_sb_token_v1') || '';
@@ -11944,13 +11941,23 @@
           if (bx) items.push({ nama: bx, qty: qty });
         }
         if (catatan.indexOf('tanpa stiker') === -1 && catatan.indexOf('tanpa sticker') === -1) {
-          const pickedType = (typeof getProdStickerType === 'function') ? String(getProdStickerType(o) || '').toUpperCase() : '';
-          const stCands = (pickedType === 'CO' || /stik?er\s*co\b|sticker\s*co\b|\bcowok\b|\bpria\b/.test(catatan))
-            ? ['STICKER CO', 'STIKER CO', 'STICKER']
-            : ((pickedType === 'CE' || /stik?er\s*ce\b|sticker\s*ce\b|\bcewek\b|\bwanita\b/.test(catatan))
-              ? ['STICKER CE', 'STIKER CE', 'STICKER']
+          const savedMap = (typeof getProdStickerMap === 'function') ? getProdStickerMap() : {};
+          const explicitPick = savedMap[Number(o.no)] ? String(savedMap[Number(o.no)]).toUpperCase() : '';
+          const noteIsCe = /stik?er\s*ce\b|sticker\s*ce\b|\bcewek\b|\bwanita\b/.test(catatan);
+          const noteIsCo = /stik?er\s*co\b|sticker\s*co\b|\bcowok\b|\bpria\b/.test(catatan);
+          const effType = explicitPick || (noteIsCe ? 'CE' : (noteIsCo ? 'CO' : ((typeof getProdStickerType === 'function') ? String(getProdStickerType(o) || '').toUpperCase() : '')));
+          const stCands = effType === 'CE'
+            ? ['STICKER CE', 'STIKER CE', 'STICKER CEWEK', 'STIKER CEWEK', 'STICKER']
+            : (effType === 'CO'
+              ? ['STICKER CO', 'STIKER CO', 'STICKER COWOK', 'STIKER COWOK', 'STICKER']
               : ['STICKER', 'STIKER']);
-          const st = findFirstStockName_(stCands);
+          let st = findFirstStockName_(stCands);
+          if (!st && (effType === 'CO' || effType === 'CE')) {
+            const allSt = (APP_DATA && Array.isArray(APP_DATA.allStock)) ? APP_DATA.allStock : [];
+            const re = effType === 'CE' ? /STIK?ER.*(CE\b|CEWEK|WANITA)/i : /STIK?ER.*(CO\b|COWOK|PRIA)/i;
+            const hit = allSt.find(s => re.test(String(s.nama || '')));
+            if (hit) st = hit.nama;
+          }
           if (st) items.push({ nama: st, qty: qty });
         }
       }
@@ -16298,15 +16305,51 @@
         INV_ADJ_ROWS = Object.keys(grp).map(k => grp[k]).sort((a, b) => (a.date < b.date ? 1 : (a.date > b.date ? -1 : b.ref.localeCompare(a.ref))));
         renderInvAdjList();
       };
-      if (!force && typeof FULL_GL_CACHE !== 'undefined' && Array.isArray(FULL_GL_CACHE) && FULL_GL_CACHE.length) {
-        useData(FULL_GL_CACHE);
+      const _cachedRows = (typeof FULL_GL_CACHE !== 'undefined' && FULL_GL_CACHE)
+        ? (Array.isArray(FULL_GL_CACHE) ? FULL_GL_CACHE : (Array.isArray(FULL_GL_CACHE.rows) ? FULL_GL_CACHE.rows : []))
+        : [];
+      if (!force && _cachedRows.length) {
+        useData(_cachedRows);
+        return;
+      }
+      const _sbUrl = (localStorage.getItem('vs_sb_url_v1') || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
+      const _sbKey = localStorage.getItem('vs_sb_pub_v1') || '';
+      const _sbTok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
+      if (_sbKey && _sbTok && (typeof isDemoMode_ !== 'function' || !isDemoMode_())) {
+        const _p = String(window._ACTIVE_PERIOD_LABEL_ || (document.getElementById('topPeriodBadge') && document.getElementById('topPeriodBadge').textContent) || 'DES-26')
+          .trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+        tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-emerald-700 font-semibold">Memuat daftar penyesuaian inventory dari Supabase...</td></tr>';
+        fetch(_sbUrl + '/rest/v1/general_ledger?select=entry_date,ref_no,account_code,description,debit,credit,meta,accounts(account_name)&period_code=eq.' + encodeURIComponent(_p) + '&order=id.asc&limit=5000', {
+          headers: { 'apikey': _sbKey, 'Authorization': 'Bearer ' + _sbTok }
+        })
+          .then(r => r.json().then(d => { if (!r.ok) throw new Error((d && d.message) || ('HTTP ' + r.status)); return d; }))
+          .then(data => {
+            let sumD = 0, sumC = 0;
+            const rows = (Array.isArray(data) ? data : []).map(x => {
+              const d = Number(x.debit || 0), c = Number(x.credit || 0);
+              sumD += d; sumC += c;
+              return {
+                date: x.entry_date || '',
+                ref: x.ref_no || '',
+                pembeli: (x.meta && x.meta.pembeli) ? x.meta.pembeli : '',
+                akun: x.account_code || '',
+                namaAkun: (x.accounts && x.accounts.account_name) ? x.accounts.account_name : '',
+                debit: d, credit: c, ket: x.description || ''
+              };
+            });
+            if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = { rows: rows, totalDebit: Math.round(sumD * 100) / 100, totalCredit: Math.round(sumC * 100) / 100 };
+            useData(rows);
+          })
+          .catch(err => {
+            tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-rose-600">Gagal memuat jurnal Supabase: ' + escHtml((err && err.message) || err) + '</td></tr>';
+          });
         return;
       }
       tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-slate-400">Memuat daftar penyesuaian inventory...</td></tr>';
       google.script.run
         .withSuccessHandler(res => {
           const rows = (res && Array.isArray(res.rows)) ? res.rows : [];
-          if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = rows;
+          if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = res || { rows: rows };
           useData(rows);
         })
         .withFailureHandler(err => {
@@ -16489,7 +16532,7 @@
       };
       window.renderPeriodSwitchers_ = function() {
         const list = window.getPeriodRegistry_();
-        const curLbl = String(window._ACTIVE_PERIOD_LABEL_ || (list[0] && list[0].label) || 'DES-26').trim().toUpperCase();
+        const curLbl = String(window._REPORT_PERIOD_LABEL_ || window._ACTIVE_PERIOD_LABEL_ || (list[0] && list[0].label) || 'DES-26').trim().toUpperCase();
         const ent = window.getActivePeriodEntry_();
         const isClosed = String(ent.status || '').toUpperCase() === 'CLOSED';
         const isAdmin = Boolean(typeof CURRENT_USER === 'undefined' || !CURRENT_USER || CURRENT_USER.isAdmin);
@@ -16506,9 +16549,17 @@
         const _fmBtn = ''; // Mode Cepat dihapus: otomatis pakai Supabase DB saat login
         document.querySelectorAll('.vs-period-bar').forEach(el => {
           el.innerHTML = '<label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">Periode' +
-            '<select onchange="switchActivePeriod_(this.value)" class="border rounded-lg px-2 py-1 text-xs font-bold bg-white text-slate-800">' + opts + '</select></label>' + badgeHtml + mgrBtn + _fmBtn;
+            '<select onchange="switchReportPeriod_(this.value)" class="border rounded-lg px-2 py-1 text-xs font-bold bg-white text-slate-800">' + opts + '</select></label>' + _fmBtn;
         });
         window.applyPeriodLockUI_();
+      };
+      window.switchReportPeriod_ = function(label) {
+        const lbl = String(label || '').trim().toUpperCase();
+        if (!lbl) return;
+        window._REPORT_PERIOD_LABEL_ = lbl;
+        if (typeof showToast === 'function') {
+          showToast('Periode Report: ' + lbl + ' (hanya memengaruhi tampilan/cetak Report).', false);
+        }
       };
       window.switchActivePeriod_ = function(label) {
         const lbl = String(label || '').trim().toUpperCase();
@@ -17624,9 +17675,46 @@
                   p_fg_deduct: null,
                   p_actor: cfg.email
                 });
+                const _newOrderNoRaw = String((r.data && r.data.order_no) || '').replace(/^#/, '');
+                const _newOrderNo = Number(_newOrderNoRaw) || _newOrderNoRaw;
                 postedNos.push(r.data.order_no);
+
+                if (typeof APP_DATA !== 'undefined' && APP_DATA) {
+                  if (!Array.isArray(APP_DATA.orders)) APP_DATA.orders = [];
+                  const _dtIso = dateVal || new Date().toISOString().slice(0, 10);
+                  const _dp = _dtIso.split('-');
+                  const _dtDisp = (_dp.length === 3) ? (_dp[2] + '/' + _dp[1] + '/' + _dp[0]) : _dtIso;
+                  APP_DATA.orders.push({
+                    no: Number(_newOrderNo) || 0,
+                    date: _dtDisp,
+                    penjual: penjual,
+                    pembeli: pembeli,
+                    deskripsi: desk,
+                    consentrate: cons,
+                    ml: ml,
+                    qty: qty,
+                    hargaKotor: hargaKotor,
+                    diskon: totalDiskon,
+                    ongkir: ongkir,
+                    total: totalDiterima,
+                    pembayaran: pembayaran,
+                    isReseller: isReseller,
+                    isRefill: Boolean(it.isRefill),
+                    catatan: catatan,
+                    status: 'ANTRIAN',
+                    shipped: false
+                  });
+                }
               }
 
+              if (typeof renderOrdersTable === 'function') renderOrdersTable();
+              if (typeof renderProdListTable === 'function') renderProdListTable();
+              if (typeof updateGasSubmenuBadges_ === 'function') updateGasSubmenuBadges_();
+              if (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.orders)) {
+                const _maxNo = APP_DATA.orders.reduce((mx, o) => Math.max(mx, Number(o.no || 0)), 0);
+                const _nb = document.getElementById('nextOrderBadge');
+                if (_nb && _maxNo > 0) _nb.textContent = '#' + (_maxNo + 1);
+              }
               showToast('Order tersimpan ke Supabase: ' + postedNos.join(', ') + ' (' + items.length + ' item).', false);
               if (typeof ORDER_CART !== 'undefined') { ORDER_CART = []; if (typeof renderOrderCart === 'function') renderOrderCart(); }
               if (document.getElementById('pembeli')) document.getElementById('pembeli').value = '';
@@ -18410,6 +18498,55 @@
       }
 
       // 5. Master Account & RBAC -> Supabase (fallback ke Apps Script jika belum login DB)
+      if (typeof window.loadRoles === 'function' && !window._vsListRolesPatched_) {
+        window._vsListRolesPatched_ = true;
+        const _origLoadRoles = window.loadRoles;
+        window.loadRoles = async function(force) {
+          if (!sbReady()) return _origLoadRoles.apply(this, arguments);
+          if (typeof ROLES_CACHE !== 'undefined' && ROLES_CACHE.length && !force) {
+            if (typeof renderRolesTable === 'function') renderRolesTable();
+            if (typeof syncUserRoleDropdown === 'function') syncUserRoleDropdown();
+            return;
+          }
+          const tb = document.getElementById('roleTableBody');
+          if (tb) tb.innerHTML = '<tr><td colspan="6" class="px-3 py-6 text-center text-slate-400">Memuat daftar role dari Supabase...</td></tr>';
+          try {
+            const r = await window.vsSbCallRpc_('erp_list_roles', {});
+            const arr = Array.isArray(r.data) ? r.data : [];
+            ROLES_CACHE = arr.map(x => Object.assign({}, x, {
+              roleKey: x.roleKey || x.code || '',
+              label: x.label || x.code || '',
+              allowedPages: Array.isArray(x.allowedPages) ? x.allowedPages : [],
+              isAdmin: Boolean(x.isAdmin)
+            }));
+            if (typeof renderRolesTable === 'function') renderRolesTable();
+            if (typeof syncUserRoleDropdown === 'function') syncUserRoleDropdown();
+          } catch (err) {
+            if (tb) tb.innerHTML = '<tr><td colspan="6" class="px-3 py-6 text-center text-rose-600">' + escHtml((err && err.message) || err) + '</td></tr>';
+          }
+        };
+      }
+
+      if (typeof window.loadUsers === 'function' && !window._vsListUsersPatched_) {
+        window._vsListUsersPatched_ = true;
+        const _origLoadUsers = window.loadUsers;
+        window.loadUsers = async function(force) {
+          if (!sbReady()) return _origLoadUsers.apply(this, arguments);
+          if (typeof USERS_CACHE !== 'undefined' && USERS_CACHE.length && !force) {
+            if (typeof renderUsersTable === 'function') renderUsersTable();
+            return;
+          }
+          const tb = document.getElementById('userTableBody');
+          if (tb) tb.innerHTML = '<tr><td colspan="7" class="px-3 py-6 text-center text-slate-400">Memuat data user dari Supabase...</td></tr>';
+          try {
+            const r = await window.vsSbCallRpc_('erp_list_users', {});
+            USERS_CACHE = Array.isArray(r.data) ? r.data : [];
+            if (typeof renderUsersTable === 'function') renderUsersTable();
+          } catch (err) {
+            if (tb) tb.innerHTML = '<tr><td colspan="7" class="px-3 py-6 text-center text-rose-600">' + escHtml((err && err.message) || err) + '</td></tr>';
+          }
+        };
+      }
       if (typeof window.submitUserForm === 'function' && !window._vsSaveUserPatched_) {
         window._vsSaveUserPatched_ = true;
         const _orig = window.submitUserForm;
@@ -18546,6 +18683,71 @@
           .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       }
 
+      function _sbOrdToApp_(o) {
+        const no = parseInt(String(o.order_no || '').replace(/[^0-9]/g, ''), 10) || 0;
+        const iso = String(o.order_date || '').slice(0, 10);
+        const dp = iso.split('-');
+        const dtDisp = (dp.length === 3) ? (dp[2] + '/' + dp[1] + '/' + dp[0]) : iso;
+        const mlNum = parseInt(String(o.size_ml || '30').replace(/[^0-9]/g, ''), 10) || 30;
+        const qty = Number(o.qty || 1);
+        const unit = Number(o.unit_price || 0);
+        const disc = Number(o.discount || 0);
+        const ongkir = Number(o.shipping_cost || 0);
+        const tot = Number(o.total_amount || 0);
+        const st = String(o.status || 'ANTRIAN').toUpperCase();
+        return {
+          no: no,
+          date: dtDisp,
+          penjual: String(o.mitra_asal || o.mitra_tujuan || ''),
+          pembeli: String(o.customer_name || ''),
+          deskripsi: String(o.product_name || ''),
+          consentrate: String(o.variant || 'PREMIUM'),
+          ml: mlNum,
+          qty: qty,
+          hargaKotor: Math.round(unit * qty),
+          diskon: disc,
+          ongkir: ongkir,
+          total: tot,
+          pembayaran: (tot > 0 ? 'BELUM BAYAR' : 'BONUS'),
+          catatan: String(o.notes || ''),
+          status: st === 'PRODUKSI' ? 'ANTRIAN' : st,
+          shipped: st.indexOf('ANTAR') !== -1 || st === 'SELESAI'
+        };
+      }
+      window.vsMergeSbOrdersIntoAppData_ = function() {
+        const sbOrds = Array.isArray(window._SB_ORDERS_CACHE_) ? window._SB_ORDERS_CACHE_ : [];
+        if (!sbOrds.length || typeof APP_DATA === 'undefined' || !APP_DATA) return;
+        if (!Array.isArray(APP_DATA.orders)) APP_DATA.orders = [];
+        const have = new Set(APP_DATA.orders.map(x => Number(x.no || 0)));
+        let added = 0;
+        sbOrds.forEach(raw => {
+          const mapped = _sbOrdToApp_(raw);
+          if (!mapped.no || String(raw.status || '').toUpperCase() === 'VOID') return;
+          if (!have.has(mapped.no)) {
+            APP_DATA.orders.push(mapped);
+            have.add(mapped.no);
+            added++;
+          }
+        });
+        if (added > 0) {
+          APP_DATA.orders.sort((a, b) => Number(a.no || 0) - Number(b.no || 0));
+          if (typeof renderOrdersTable === 'function') renderOrdersTable();
+          if (typeof renderProdListTable === 'function') renderProdListTable();
+          if (typeof updateGasSubmenuBadges_ === 'function') updateGasSubmenuBadges_();
+          const mx = APP_DATA.orders.reduce((m, x) => Math.max(m, Number(x.no || 0)), 0);
+          const nb = document.getElementById('nextOrderBadge');
+          if (nb && mx > 0) nb.textContent = '#' + (mx + 1);
+        }
+      };
+      if (typeof window.renderData === 'function' && !window._vsRenderDataMergePatched_) {
+        window._vsRenderDataMergePatched_ = true;
+        const _origRenderData = window.renderData;
+        window.renderData = function(d) {
+          const res = _origRenderData.apply(this, arguments);
+          try { window.vsMergeSbOrdersIntoAppData_(); } catch (_) {}
+          return res;
+        };
+      }
       window.vsHydrateFastFromSupabase_ = async function() {
         const cfg = sbCfg();
         if (!cfg.ready) return;
@@ -18554,7 +18756,7 @@
         try {
           const [invRes, ordRes] = await Promise.all([
             fetch(cfg.url + '/rest/v1/inventory_items?select=sku,item_name,category,unit,stock_qty,avg_cost&is_active=eq.true&order=item_name.asc', { headers }),
-            fetch(cfg.url + '/rest/v1/orders?select=order_no,mitra_asal,mitra_tujuan&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers })
+            fetch(cfg.url + '/rest/v1/orders?select=order_no,order_date,mitra_asal,mitra_tujuan,customer_name,product_name,variant,size_ml,qty,unit_price,discount,shipping_cost,total_amount,hpp_total,status,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers })
           ]);
           if (invRes.ok) {
             const inv = await invRes.json();
@@ -18587,6 +18789,7 @@
           if (ordRes.ok) {
             const ords = await ordRes.json();
             if (Array.isArray(ords) && ords.length) {
+              window._SB_ORDERS_CACHE_ = ords;
               let maxNo = 0;
               const mitraSet = {};
               ords.forEach(o => {
@@ -18609,6 +18812,7 @@
                   }
                 });
               }
+              if (typeof window.vsMergeSbOrdersIntoAppData_ === 'function') window.vsMergeSbOrdersIntoAppData_();
             }
           }
           // Sembunyikan spinner "Memuat data..." segera setelah dropdown terisi dari Supabase
