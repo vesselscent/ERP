@@ -16415,9 +16415,30 @@
       if (!rcpt) return showToast('Data struk belum tersedia.', true);
       const brandInfo = (typeof resolveReceiptBrand === 'function') ? resolveReceiptBrand(rcpt) : { brandName: 'Vessel Scent' };
       const bName = brandInfo.brandName || 'Vessel Scent';
-      const msg = 'Terima kasih sudah berbelanja di ' + bName + '!';
+      const items = Array.isArray(rcpt.items) ? rcpt.items : [];
+      const itemLines = items.map(it => {
+        const nm = it.deskripsi || it.nama || it.product || '-';
+        const vr = [it.consentrate || it.variant || '', it.ml ? (it.ml + 'ml') : ''].filter(Boolean).join(' ');
+        const q = Number(it.qty || 1);
+        const amt = Number(it.hargaKotor || it.total || it.totalDiterima || 0);
+        return '• ' + nm + (vr ? (' (' + vr + ')') : '') + ' x' + q + (amt ? (' — ' + fmtRp(amt)) : '');
+      }).join('\n');
+      const totalVal = Number(rcpt.total || rcpt.totalDiterima || 0);
+      const lines = [
+        '*' + bName.toUpperCase() + '*',
+        rcpt.no ? ('No. Order: ' + rcpt.no) : '',
+        rcpt.date ? ('Tanggal: ' + rcpt.date) : '',
+        rcpt.pembeli ? ('Kepada: ' + rcpt.pembeli) : '',
+        rcpt.status ? ('Status: ' + rcpt.status) : '',
+        itemLines ? ('\n' + itemLines) : '',
+        totalVal ? ('\n*TOTAL: ' + fmtRp(totalVal) + '*') : '',
+        '\nTerima kasih sudah berbelanja di ' + bName + '!'
+      ].filter(Boolean);
+      const msg = lines.join('\n');
+      const waUrl = 'https://wa.me/?text=' + encodeURIComponent(msg);
 
-      if (navigator.share) {
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+      if (isMobile && navigator.share) {
         try {
           if (CURRENT_RECEIPT_DATA_URL && navigator.canShare) {
             const resp = await fetch(CURRENT_RECEIPT_DATA_URL);
@@ -16437,7 +16458,18 @@
         }
       }
 
-      window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+      // Desktop: buka wa.me langsung (tidak kena popup blocker) + salin gambar struk ke clipboard agar tinggal Ctrl+V
+      window.open(waUrl, '_blank', 'noopener');
+      if (CURRENT_RECEIPT_DATA_URL && navigator.clipboard && typeof ClipboardItem !== 'undefined') {
+        try {
+          const resp = await fetch(CURRENT_RECEIPT_DATA_URL);
+          const blob = await resp.blob();
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          if (typeof showToast === 'function') showToast('WhatsApp dibuka & gambar struk disalin! Tinggal Ctrl+V di chat.', false);
+          return;
+        } catch (_) {}
+      }
+      if (typeof showToast === 'function') showToast('WhatsApp dibuka dengan rincian pesanan. Klik "Simpan Gambar (PNG)" jika ingin kirim gambar.', false);
     }
   </script>
 
