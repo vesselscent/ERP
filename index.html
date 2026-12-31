@@ -18206,6 +18206,7 @@
                         });
                       }
                       if (typeof renderCriticalStockAlert === 'function') try { renderCriticalStockAlert(); } catch (_) {}
+          if (typeof renderStockTable === 'function') try { renderStockTable(); } catch (_) {}
                     }
                     const _adjSel = document.getElementById('adjItem');
                     if (_adjSel) {
@@ -19318,10 +19319,16 @@
               if (hit) {
                 const qty = Number(hit.stock_qty || 0);
                 const avg = Number(hit.avg_cost || 0);
+                const val = Math.round(qty * avg);
                 s.stok = qty; s.saldoAkhir = qty; s.sisa = qty;
-                s.avgCost = avg; s.harga = avg;
-                s.nilaiSisa = Math.round(qty * avg);
-                s.nilaiAkhir = Math.round(qty * avg);
+                s.avg = avg; s.avgCost = avg; s.harga = avg;
+                s.nilai = val; s.nilaiSisa = val; s.nilaiAkhir = val;
+                if (s.awal !== undefined && s.masuk !== undefined && s.keluar !== undefined) {
+                  const baseNet = Number(s.awal || 0) + Number(s.masuk || 0) - Number(s.keluar || 0);
+                  const diffAdj = Math.round((qty - baseNet) * 100) / 100;
+                  s.adjQty = diffAdj;
+                  s.adjNilai = Math.round(diffAdj * avg);
+                }
                 s.status = qty < 0 ? 'KURANG' : (qty === 0 ? 'KOSONG' : 'AMAN');
               }
             });
