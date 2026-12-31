@@ -17752,5 +17752,176 @@
       setTimeout(injectCloseSbBtn, 800);
     })();
   </script>
+
+  <script>
+    /* =====================================================================
+     * VESSEL SCENT ERP - PAKET A BRIDGE (Daftar Produksi & FG -> Supabase)
+     * ===================================================================== */
+    (function() {
+      function sbReady() {
+        const key = localStorage.getItem('vs_sb_pub_v1') || '';
+        const tok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
+        return Boolean(key && tok && typeof window.vsSbCallRpc_ === 'function');
+      }
+      function activePeriod() {
+        return String(window._ACTIVE_PERIOD_LABEL_ || (document.getElementById('topPeriodBadge') && document.getElementById('topPeriodBadge').textContent) || 'DES-26')
+          .trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+      }
+      function actor() {
+        return sessionStorage.getItem('vs_sb_email_v1') || localStorage.getItem('vs_sb_email_v1') || 'web-user';
+      }
+
+      // 1. Sudah Diantar / Batal Antar
+      const _origShip = window.setOrderShippedStatus;
+      if (typeof _origShip === 'function' && !window._vsShipPatched_) {
+        window._vsShipPatched_ = true;
+        window.setOrderShippedStatus = async function(orderNo, done, btn) {
+          if (!sbReady()) return _origShip.apply(this, arguments);
+          const locked = (btn && typeof vsStartLoader === 'function') ? vsStartLoader(btn, done ? 'Memproses...' : 'Mengembalikan...') : null;
+          try {
+            const r = await window.vsSbCallRpc_('set_order_delivery_status', {
+              p_period_code: activePeriod(),
+              p_order_no: '#' + orderNo,
+              p_shipped: Boolean(done),
+              p_actor: actor()
+            });
+            showToast('Order #' + orderNo + ' -> ' + r.data.status + ' (' + r.ms + ' ms, Supabase).', false);
+            if (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.orders)) {
+              const hit = APP_DATA.orders.find(o => Number(o.no) === Number(orderNo));
+              if (hit) { hit.shipped = Boolean(done); hit.status = r.data.status; }
+            }
+            if (typeof renderProdTable === 'function') renderProdTable();
+          } catch (err) {
+            showToast('Gagal update antar di Supabase: ' + (err.message || err), true);
+          } finally {
+            if (locked && typeof vsStopLoader === 'function') vsStopLoader(locked);
+          }
+        };
+      }
+
+      // 2. FG Request
+      const _origFgReq = window.submitFgReq;
+      if (typeof _origFgReq === 'function' && !window._vsFgReqPatched_) {
+        window._vsFgReqPatched_ = true;
+        window.submitFgReq = async function() {
+          if (!sbReady()) return _origFgReq.apply(this, arguments);
+          const dateVal = String((document.getElementById('fgReqDate') || {}).value || '').trim() || null;
+          const penjual = String((document.getElementById('fgReqPenjual') || {}).value || '').trim();
+          const rows = Array.from(document.querySelectorAll('#fgReqItems .fg-req-row'));
+          const items = rows.map(r => ({
+            sku: String((r.querySelector('.fg-req-sku') || r.querySelector('select') || {}).value || '').trim(),
+            qty: Number((r.querySelector('.fg-req-qty') || r.querySelector('input[type="number"]') || {}).value || 0),
+            note: String((r.querySelector('.fg-req-note') || {}).value || '').trim()
+          })).filter(x => x.sku && x.qty > 0);
+          if (!items.length) return _origFgReq.apply(this, arguments);
+          try {
+            for (const it of items) {
+              await window.vsSbCallRpc_('post_fg_request', {
+                p_period_code: activePeriod(),
+                p_request_date: dateVal,
+                p_sku: it.sku,
+                p_product_name: it.sku,
+                p_qty: it.qty,
+                p_mitra_tujuan: penjual,
+                p_notes: it.note || null,
+                p_actor: actor()
+              });
+            }
+            showToast('Permintaan FG tersimpan ke Supabase (' + items.length + ' item).', false);
+            if (typeof closeFgReqModal === 'function') closeFgReqModal();
+          } catch (err) {
+            showToast('Gagal simpan request FG ke Supabase: ' + (err.message || err), true);
+          }
+        };
+      }
+    })();
+  </script>
+
+  <script>
+    /* =====================================================================
+     * VESSEL SCENT ERP - PAKET B BRIDGE (Finance & Fast Bootstrap -> Supabase)
+     * ===================================================================== */
+    (function() {
+      function sbReady() {
+        const key = localStorage.getItem('vs_sb_pub_v1') || '';
+        const tok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
+        return Boolean(key && tok && typeof window.vsSbCallRpc_ === 'function');
+      }
+      function activePeriod() {
+        return String(window._ACTIVE_PERIOD_LABEL_ || (document.getElementById('topPeriodBadge') && document.getElementById('topPeriodBadge').textContent) || 'DES-26')
+          .trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+      }
+      function actor() {
+        return sessionStorage.getItem('vs_sb_email_v1') || localStorage.getItem('vs_sb_email_v1') || 'web-user';
+      }
+
+      // 1. Finance: Simpan Jurnal Pembayaran langsung ke Supabase
+      const _origSaveFin = window.saveFinance;
+      if (typeof _origSaveFin === 'function' && !window._vsFinPatched_) {
+        window._vsFinPatched_ = true;
+        window.saveFinance = async function() {
+          if (!sbReady()) return _origSaveFin.apply(this, arguments);
+          const jenis = String((document.getElementById('finJenis') || {}).value || 'PAYMENT').trim();
+          const dateVal = String((document.getElementById('finDate') || {}).value || '').trim() || null;
+          const deb = String((document.getElementById('finDebit') || {}).value || '').trim();
+          const cre = String((document.getElementById('finCredit') || {}).value || '').trim();
+          const nom = Number((document.getElementById('finNominal') || {}).value || 0);
+          const ket = String((document.getElementById('finKet') || {}).value || '').trim();
+          if (!deb || !cre || nom <= 0) {
+            return showToast('Pilih akun debit, kredit, dan nominal > 0.', true);
+          }
+          try {
+            const r = await window.vsSbCallRpc_('post_finance_entry', {
+              p_period_code: activePeriod(),
+              p_entry_date: dateVal,
+              p_entry_type: jenis,
+              p_debit_account: deb,
+              p_credit_account: cre,
+              p_amount: nom,
+              p_description: ket || (jenis + ' ' + deb + '/' + cre),
+              p_ref_no: null,
+              p_actor: actor()
+            });
+            showToast('Jurnal Finance tersimpan ke Supabase • ' + r.data.ref_no + ' (' + r.ms + ' ms).', false);
+            if (document.getElementById('finNominal')) document.getElementById('finNominal').value = '';
+            if (document.getElementById('finKet')) document.getElementById('finKet').value = '';
+            if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+          } catch (err) {
+            showToast('Gagal simpan Finance ke Supabase: ' + (err.message || err), true);
+          }
+        };
+      }
+
+      // 2. Fast Bootstrap helper: 1 round-trip ringkasan & status periode dari Supabase
+      window.vsFastBootstrap_ = async function(periodOverride) {
+        if (!sbReady()) return null;
+        const p = String(periodOverride || activePeriod()).trim().toUpperCase();
+        const r = await window.vsSbCallRpc_('get_fast_bootstrap', { p_period_code: p });
+        if (r && r.data && Array.isArray(r.data.trial_balance)) {
+          let sumD = 0, sumC = 0;
+          r.data.trial_balance.forEach(x => { sumD += Number(x.total_debit || 0); sumC += Number(x.total_credit || 0); });
+          const bal = Math.abs(sumD - sumC) < 1;
+          ['balanceBadge', 'balanceBadgeMob'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) {
+              el.textContent = bal ? 'SEIMBANG' : 'SELISIH';
+              el.className = el.className.replace(/bg-(slate|emerald|rose)-\d+/g, '').replace(/text-(slate|emerald|rose)-\d+/g, '') +
+                (bal ? ' bg-emerald-100 text-emerald-700' : ' bg-rose-100 text-rose-700');
+            }
+          });
+        }
+        return r;
+      };
+
+      // Jalankan fast bootstrap otomatis saat halaman dibuka & sudah login DB
+      function autoBoot() {
+        if (sbReady()) {
+          window.vsFastBootstrap_().catch(() => {});
+        }
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(autoBoot, 400));
+      else setTimeout(autoBoot, 400);
+    })();
+  </script>
 </body>
 </html>
