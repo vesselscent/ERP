@@ -6644,7 +6644,7 @@
       const metode = document.getElementById('pelMetode').value;
       const date = document.getElementById('pelDate').value;
       if (!(await vsConfirm('Tandai LUNAS ' + nos.length + ' pesanan terpilih (Total ' + fmtRp(sum) + ') masuk ke ' + metode + '?'))) return;
-      runAction('piutangBatchBtn', 'Lunasi Terpilih', 'settleReceivablesBatch', { orderNos: nos, date: date, metode: metode }, () => {
+      runAction('piutangBatchBtn', 'Lunasi Terpilih', 'settleReceivablesBatch', { orderNos: nos, date: date, metode: metode, amount: sum }, () => {
         clearPiutangSelection();
       });
     }
@@ -6695,7 +6695,7 @@
       const metode = document.getElementById('pelMetode').value;
       const date = document.getElementById('pelDate').value;
       if (!(await vsConfirm('Tandai LUNAS order #' + orderNo + ' (' + pembeli + ' — ' + fmtRp(total) + ') masuk ke ' + metode + '?'))) return;
-      runAction(null, '', 'settleReceivable', { orderNo: orderNo, date: date, metode: metode });
+      runAction(null, '', 'settleReceivable', { orderNo: orderNo, date: date, metode: metode, amount: Number(total || 0) });
     }
     // ===== LIST HUTANG / PAYABLE & PELUNASAN =====
     let HUTANG_FILTER = 'ALL';
@@ -6747,7 +6747,7 @@
       const metode = document.getElementById('bayarMetode').value;
       const date = document.getElementById('bayarDate').value;
       if (!(await vsConfirm('Bayar & tandai LUNAS ' + invs.length + ' invoice terpilih (Total ' + fmtRp(sum) + ') dari ' + metode + '?'))) return;
-      runAction('hutangBatchBtn', 'Lunasi Terpilih', 'settlePayablesBatch', { invoices: invs, date: date, metode: metode }, () => {
+      runAction('hutangBatchBtn', 'Lunasi Terpilih', 'settlePayablesBatch', { invoices: invs, date: date, metode: metode, amount: sum }, () => {
         clearHutangSelection();
       });
     }
@@ -6800,7 +6800,7 @@
       const metode = document.getElementById('bayarMetode').value;
       const date = document.getElementById('bayarDate').value;
       if (!(await vsConfirm('Bayar & tandai LUNAS invoice ' + inv + ' (' + fmtRp(total) + ') dari ' + metode + '?'))) return;
-      runAction(null, '', 'settlePayable', { inv: inv, date: date, metode: metode });
+      runAction(null, '', 'settlePayable', { inv: inv, date: date, metode: metode, amount: Number(total || 0) });
     }
     function saveFinanceIn() {
       runAction('finInBtn', 'Simpan Uang Masuk', 'submitFinanceEntry', {
