@@ -16290,7 +16290,7 @@
       </div>
       <div class="flex justify-end gap-2 pt-2 border-t">
         <button type="button" onclick="closeEditAvgModal()" class="px-3 py-1.5 rounded-xl border text-slate-600 font-semibold text-xs">Batal</button>
-        <button type="button" id="eaSaveBtn" onclick="submitEditAvgModal()" class="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs">Simpan &amp; Jurnal</button>
+        <button type="button" id="eaAvgSaveBtn" onclick="submitEditAvgModal()" class="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs">Simpan &amp; Jurnal</button>
       </div>
     </div>
   </div>
@@ -16349,7 +16349,7 @@
       if (typeof blockIfDemo_ === 'function' && blockIfDemo_()) return;
       const newAvg = Number(document.getElementById('eaNewAvgInp').value);
       if (!isFinite(newAvg) || newAvg < 0) return showToast('Nilai AVG baru tidak valid.', true);
-      const btn = document.getElementById('eaSaveBtn');
+      const btn = document.getElementById('eaAvgSaveBtn');
       const locked = (typeof vsStartLoader === 'function') ? vsStartLoader(btn, 'Menyimpan...') : null;
       google.script.run
         .withSuccessHandler(res => {
@@ -19109,6 +19109,194 @@
           if (typeof renderCriticalStockAlert === 'function') try { renderCriticalStockAlert(); } catch (_) {}
           if (typeof renderStockTable === 'function') try { renderStockTable(); } catch (_) {}
         };
+        window.vsReapplySbSecondaryIntoAppData_ = function() {
+          if (!window.APP_DATA) window.APP_DATA = {};
+          // 1. Audit Log dari public.audit_logs
+          if (Array.isArray(window._SB_AUDIT_CACHE_) && window._SB_AUDIT_CACHE_.length) {
+            window.APP_DATA.auditLog = window._SB_AUDIT_CACHE_.map(a => {
+              const dt = String(a.created_at || '').replace('T', ' ').slice(0, 19);
+              const det = a.detail && typeof a.detail === 'object' ? Object.keys(a.detail).map(k => k + ': ' + a.detail[k]).join(', ') : String(a.detail || '');
+              return {
+                timestamp: dt,
+                modul: String(a.period_code || 'DB'),
+                aksi: String(a.action || ''),
+                refId: String(a.ref_no || '-'),
+                detail: det,
+                user: String(a.actor || '')
+              };
+            });
+            if (typeof renderAuditAndLockPanel === 'function') try { renderAuditAndLockPanel(); } catch (_) {}
+          }
+          // 2. Stok Barang Jadi dari public.finished_goods_stock
+          if (Array.isArray(window._SB_FG_CACHE_) && window._SB_FG_CACHE_.length) {
+            if (!window.APP_DATA.finishedGoods) window.APP_DATA.finishedGoods = {};
+            window.APP_DATA.finishedGoods.summaryBySku = window._SB_FG_CACHE_.map(f => ({
+              sku: String(f.sku || ''),
+              aroma: String(f.product_name || f.sku || ''),
+              concentrate: String(f.variant || 'PREMIUM'),
+              ml: Number(f.size_ml || 30),
+              sticker: String(f.sticker_type || ''),
+              timPenjual: '',
+              saldo: Number(f.saldo || 0),
+              avgHpp: Number(f.avg_hpp || 0)
+            }));
+            if (typeof renderFgRequests === 'function') try { renderFgRequests(); } catch (_) {}
+            if (typeof renderFgStock === 'function') try { renderFgStock(); } catch (_) {}
+            if (typeof renderFgTable === 'function') try { renderFgTable(); } catch (_) {}
+          }
+          // 3. Kebijakan Bagi Hasil & Sinkronisasi Tax Recap dari Supabase
+          if (Array.isArray(window._SB_BGH_POLICIES_) && window._SB_BGH_POLICIES_.length && window.APP_DATA.paySchedule) {
+            const pMap = {};
+            window._SB_BGH_POLICIES_.forEach(p => { pMap[String(p.periode || 'DEFAULT').toUpperCase()] = { prodPct: Number(p.prod_pct || 0), opsPct: Number(p.ops_pct || 0) }; });
+            window.APP_DATA.paySchedule.sbPolicies = pMap;
+            if (pMap.DEFAULT) {
+              window.APP_DATA.paySchedule.defaultProdPct = pMap.DEFAULT.prodPct;
+              window.APP_DATA.paySchedule.defaultOpsPct = pMap.DEFAULT.opsPct;
+            }
+            if (typeof renderBghTable === 'function') try { renderBghTable(); } catch (_) {}
+          }
+          if (window.APP_DATA.taxRecap && Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length) {
+            const curOmzet = window._SB_TB_CACHE_
+              .filter(x => String(x.category || '').toUpperCase() === 'PENDAPATAN')
+              .reduce((a, x) => a + (Number(x.total_credit || 0) - Number(x.total_debit || 0)), 0);
+            if (curOmzet > 0 && Array.isArray(window.APP_DATA.taxRecap.rows)) {
+              const pCode = (typeof activePeriod === 'function') ? activePeriod() : 'DES-26';
+              const row = window.APP_DATA.taxRecap.rows.find(r => String(r.periode || '').toUpperCase().indexOf(pCode) !== -1);
+              if (row && Number(row.omzet || 0) !== curOmzet) {
+                const diff = curOmzet - Number(row.omzet || 0);
+                row.omzet = curOmzet;
+                window.APP_DATA.taxRecap.totalOmzet = Number(window.APP_DATA.taxRecap.totalOmzet || 0) + diff;
+                window.APP_DATA.taxRecap.batasPkpPct = (window.APP_DATA.taxRecap.totalOmzet / 4800000000) * 100;
+                if (typeof renderTaxRecapPanel === 'function') try { renderTaxRecapPanel(); } catch (_) {}
+              }
+            }
+          }
+        };
+        window.vsReapplySbDeepSubmenus_ = function() {
+          if (!window.APP_DATA) window.APP_DATA = {};
+          const todayMs = Date.now();
+          const dayDiff = iso => {
+            const t = Date.parse(String(iso || '').slice(0, 10));
+            return isFinite(t) ? Math.max(0, Math.floor((todayMs - t) / 86400000)) : 0;
+          };
+
+          // 1. FG Requests dari public.fg_requests
+          if (Array.isArray(window._SB_FGREQ_CACHE_) && window._SB_FGREQ_CACHE_.length) {
+            window.APP_DATA.fgRequests = window._SB_FGREQ_CACHE_.map(r => ({
+              reqId: String(r.id || ''),
+              date: String(r.request_date || '').slice(0, 10),
+              sku: String(r.sku || ''),
+              aroma: String(r.product_name || r.sku || ''),
+              concentrate: 'PREMIUM',
+              ml: 30,
+              qty: Number(r.qty || 1),
+              penjual: String(r.mitra_tujuan || ''),
+              status: String(r.status || 'PENDING').toUpperCase(),
+              notes: String(r.notes || '')
+            }));
+            if (typeof renderFgRequests === 'function') try { renderFgRequests(); } catch (_) {}
+          }
+
+          // 2. Sync piutangList dari _SB_ORDERS_CACHE_ (hanya yang BELUM BAYAR & tidak VOID)
+          if (Array.isArray(window._SB_ORDERS_CACHE_) && window._SB_ORDERS_CACHE_.length) {
+            const ar = [];
+            window._SB_ORDERS_CACHE_.forEach(o => {
+              const st = String(o.status || '').toUpperCase();
+              const nt = String(o.notes || '').toUpperCase();
+              if (st === 'VOID') return;
+              if (!/BELUM\s*BAYAR|PIUTANG|UNPAID/.test(st + ' ' + nt)) return;
+              const no = parseInt(String(o.order_no || '').replace(/[^0-9]/g, ''), 10) || 0;
+              if (!no) return;
+              const umur = dayDiff(o.order_date);
+              const iso = String(o.order_date || '').slice(0, 10);
+              const dp = iso.split('-');
+              ar.push({
+                no: no,
+                date: dp.length === 3 ? (dp[2] + '/' + dp[1] + '/' + dp[0]) : iso,
+                pembeli: String(o.customer_name || ''),
+                penjual: String(o.mitra_asal || o.mitra_tujuan || ''),
+                deskripsi: String(o.product_name || ''),
+                total: Number(o.total_amount || 0),
+                umurHari: umur,
+                isOverdue30: umur > 30
+              });
+            });
+            if (ar.length || !Array.isArray(window.APP_DATA.piutangList)) {
+              window.APP_DATA.piutangList = ar.sort((a, b) => b.no - a.no);
+              const pSum = document.getElementById('piutangSummaryText');
+              if (pSum && typeof fmtRp === 'function') {
+                const totP = ar.reduce((s, x) => s + x.total, 0);
+                const ovP = ar.filter(x => x.isOverdue30).length;
+                pSum.textContent = ar.length + ' order belum lunas • Total ' + fmtRp(totP) + (ovP > 0 ? ' (' + ovP + ' lewat 30 hari)' : '');
+              }
+              if (typeof renderPiutangTable === 'function') try { renderPiutangTable(); } catch (_) {}
+            }
+          }
+
+          // 3. Sync hutangList dari _SB_PURCHASES_CACHE_ (hanya SPAYLATER / HUTANG / BELUM LUNAS)
+          if (Array.isArray(window._SB_PURCHASES_CACHE_) && window._SB_PURCHASES_CACHE_.length) {
+            const ap = [];
+            window._SB_PURCHASES_CACHE_.forEach(p => {
+              const st = String(p.status || '').toUpperCase();
+              const mt = String(p.payment_method || '').toUpperCase();
+              const nt = String(p.notes || '').toUpperCase();
+              if (st === 'VOID' || st === 'LUNAS' || st === 'PAID') return;
+              if (!/SPAY|HUTANG|KREDIT|BELUM|PAYLATER/.test(mt + ' ' + st + ' ' + nt)) return;
+              const umur = dayDiff(p.purchase_date);
+              const iso = String(p.purchase_date || '').slice(0, 10);
+              const dp = iso.split('-');
+              ap.push({
+                inv: String(p.purchase_no || ''),
+                date: dp.length === 3 ? (dp[2] + '/' + dp[1] + '/' + dp[0]) : iso,
+                supplier: String(p.supplier_name || ''),
+                itemsSummary: String(p.notes || p.supplier_name || ''),
+                metode: String(p.payment_method || ''),
+                total: Number(p.total_amount || 0),
+                umurHari: umur,
+                isOverdue30: umur > 30
+              });
+            });
+            if (ap.length || !Array.isArray(window.APP_DATA.hutangList)) {
+              window.APP_DATA.hutangList = ap;
+              const hSum = document.getElementById('hutangSummaryText');
+              if (hSum && typeof fmtRp === 'function') {
+                const totH = ap.reduce((s, x) => s + x.total, 0);
+                const ovH = ap.filter(x => x.isOverdue30).length;
+                hSum.textContent = ap.length + ' invoice belum lunas • Total ' + fmtRp(totH) + (ovH > 0 ? ' (' + ovH + ' lewat 30 hari)' : '');
+              }
+              if (typeof renderHutangTable === 'function') try { renderHutangTable(); } catch (_) {}
+            }
+          }
+
+          // 4. Sync Arus Kas (cashFlow) dari v_trial_balance (akun kas 112001/112010/112020)
+          if (Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length) {
+            const kasCodes = new Set(['112001', '112010', '112020']);
+            let kasAwal = 0, kasAkhir = 0;
+            const opDetails = [];
+            window._SB_TB_CACHE_.forEach(x => {
+              const code = String(x.account_code || '').trim();
+              if (!kasCodes.has(code)) return;
+              const aw = Number(x.saldo_awal || 0);
+              const ak = Number(x.ending_balance || 0);
+              kasAwal += aw;
+              kasAkhir += ak;
+              const net = Math.round((ak - aw) * 100) / 100;
+              if (Math.abs(net) > 0.01) opDetails.push({ nama: String(x.account_name || code) + ' (Net)', net: net });
+            });
+            const netTot = Math.round((kasAkhir - kasAwal) * 100) / 100;
+            window.APP_DATA.cashFlow = {
+              kasAwal: Math.round(kasAwal * 100) / 100,
+              kasAkhir: Math.round(kasAkhir * 100) / 100,
+              netOperasi: netTot,
+              netInvestasi: 0,
+              netPendanaan: 0,
+              operasi: opDetails,
+              investasi: [],
+              pendanaan: []
+            };
+            if (typeof renderCashFlowPanel === 'function') try { renderCashFlowPanel(); } catch (_) {}
+          }
+        };
         window.renderData = function(d) {
           const res = _origRenderData.apply(this, arguments);
           try { window.vsMergeSbOrdersIntoAppData_(); } catch (_) {}
@@ -19117,6 +19305,8 @@
           try { if (typeof window.vsMergeSbPurchasesIntoAppData_ === 'function') window.vsMergeSbPurchasesIntoAppData_(); } catch (_) {}
           try { if (typeof window.vsReapplySbStockIntoAppData_ === 'function') window.vsReapplySbStockIntoAppData_(); } catch (_) {}
           try { if (typeof window.vsMergeSbAssetsIntoAppData_ === 'function' && Array.isArray(window._SB_ASSETS_CACHE_) && window._SB_ASSETS_CACHE_.length) window.vsMergeSbAssetsIntoAppData_(window._SB_ASSETS_CACHE_); } catch (_) {}
+          try { if (typeof window.vsReapplySbSecondaryIntoAppData_ === 'function') window.vsReapplySbSecondaryIntoAppData_(); } catch (_) {}
+          try { if (typeof window.vsReapplySbDeepSubmenus_ === 'function') window.vsReapplySbDeepSubmenus_(); } catch (_) {}
           return res;
         };
       }
@@ -19487,7 +19677,7 @@
         const headers = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
         const period = activePeriod();
         try {
-          const [invRes, ordRes, purRes, tbRes, astRes, akRes, katRes, varRes, perRes, mtrRes, tmRes, rslRes] = await Promise.all([
+          const [invRes, ordRes, purRes, tbRes, astRes, akRes, katRes, varRes, perRes, mtrRes, tmRes, rslRes, fgRes, audRes, bghRes, fgrRes] = await Promise.all([
             fetch(cfg.url + '/rest/v1/inventory_items?select=sku,item_name,category,unit,stock_qty,avg_cost&is_active=eq.true&order=item_name.asc', { headers }),
             fetch(cfg.url + '/rest/v1/orders?select=order_no,order_date,mitra_asal,mitra_tujuan,customer_name,product_name,variant,size_ml,qty,unit_price,discount,shipping_cost,total_amount,hpp_total,status,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers }),
             fetch(cfg.url + '/rest/v1/purchases?select=purchase_no,purchase_date,supplier_name,payment_method,subtotal,discount,shipping_cost,total_amount,notes,status&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers }),
@@ -19499,7 +19689,11 @@
             fetch(cfg.url + '/rest/v1/periods?select=period_code,status&order=period_code.asc', { headers }).catch(() => null),
             fetch(cfg.url + '/rest/v1/mitra?select=*&order=id.asc', { headers }).catch(() => null),
             fetch(cfg.url + '/rest/v1/team_members?select=nama,status,brand_name,logo_data&order=nama.asc', { headers }).catch(() => null),
-            fetch(cfg.url + '/rest/v1/resellers?select=penjual,nama&order=penjual.asc,nama.asc', { headers }).catch(() => null)
+            fetch(cfg.url + '/rest/v1/resellers?select=penjual,nama&order=penjual.asc,nama.asc', { headers }).catch(() => null),
+            fetch(cfg.url + '/rest/v1/finished_goods_stock?select=sku,product_name,variant,size_ml,sticker_type,saldo,avg_hpp&order=product_name.asc', { headers }).catch(() => null),
+            fetch(cfg.url + '/rest/v1/audit_logs?select=period_code,action,ref_no,actor,detail,created_at&order=id.desc&limit=100', { headers }).catch(() => null),
+            fetch(cfg.url + '/rest/v1/bagi_hasil_policies?select=periode,prod_pct,ops_pct&order=periode.asc', { headers }).catch(() => null),
+            fetch(cfg.url + '/rest/v1/fg_requests?select=id,request_date,sku,product_name,qty,mitra_tujuan,status,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=300', { headers }).catch(() => null)
           ]);
           if (invRes.ok) {
             const inv = await invRes.json();
@@ -19695,6 +19889,24 @@
               }));
             }
           }
+          if (fgRes && fgRes.ok) {
+            const fgRows = await fgRes.json();
+            if (Array.isArray(fgRows)) window._SB_FG_CACHE_ = fgRows;
+          }
+          if (audRes && audRes.ok) {
+            const audRows = await audRes.json();
+            if (Array.isArray(audRows)) window._SB_AUDIT_CACHE_ = audRows;
+          }
+          if (bghRes && bghRes.ok) {
+            const bghRows = await bghRes.json();
+            if (Array.isArray(bghRows)) window._SB_BGH_POLICIES_ = bghRows;
+          }
+          if (fgrRes && fgrRes.ok) {
+            const fgrRows = await fgrRes.json();
+            if (Array.isArray(fgrRows)) window._SB_FGREQ_CACHE_ = fgrRows;
+          }
+          if (typeof window.vsReapplySbSecondaryIntoAppData_ === 'function') window.vsReapplySbSecondaryIntoAppData_();
+          if (typeof window.vsReapplySbDeepSubmenus_ === 'function') window.vsReapplySbDeepSubmenus_();
           // Sembunyikan spinner "Memuat data..." / "Memproses..." segera setelah data Supabase tampil
           if (typeof setInitialLoading_ === 'function') setInitialLoading_(false);
           if (typeof _vsRpcCount !== 'undefined') { _vsRpcCount = 0; }
