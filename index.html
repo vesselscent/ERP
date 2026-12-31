@@ -17756,6 +17756,7 @@
               if (typeof renderSalesListTable === 'function') renderSalesListTable();
               if (typeof renderProdListTable === 'function') renderProdListTable();
               if (typeof updateGasSubmenuBadges_ === 'function') updateGasSubmenuBadges_();
+              if (typeof window.vsRefreshDashboardOrdersKpi_ === 'function') window.vsRefreshDashboardOrdersKpi_();
               if (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.allOrders)) {
                 const _maxNo = APP_DATA.allOrders.reduce((mx, o) => Math.max(mx, Number(o.no || 0)), 0);
                 const _nb = document.getElementById('nextOrderBadge');
@@ -18779,6 +18780,37 @@
           shipped: st.indexOf('ANTAR') !== -1 || st === 'SELESAI'
         };
       }
+      window.vsRefreshDashboardOrdersKpi_ = function() {
+        if (typeof APP_DATA === 'undefined' || !APP_DATA || !Array.isArray(APP_DATA.allOrders)) return;
+        const orders = APP_DATA.allOrders;
+        const totalOrder = orders.length;
+        const totalSales = orders.reduce((s, o) => s + Number(o.totalDiterima !== undefined ? o.totalDiterima : (o.total || 0)), 0);
+        // Update kartu Penjualan di #kpiGrid agar selalu sinkron dengan Daftar Penjualan
+        const grid = document.getElementById('kpiGrid');
+        if (grid && grid.children && grid.children.length > 0) {
+          const card = grid.children[0];
+          const ps = card.querySelectorAll('p');
+          if (ps.length >= 3 && String(ps[0].textContent || '').trim() === 'Penjualan') {
+            ps[1].textContent = fmtRp(totalSales);
+            ps[2].textContent = totalOrder + ' order';
+          }
+        }
+        // Update Performa per Owner / Mitra (#sellerBox) agar jumlah order & omzet sinkron
+        const sBox = document.getElementById('sellerBox');
+        if (sBox && APP_DATA.sellerStats) {
+          const stats = {};
+          orders.forEach(o => {
+            const nm = String(o.penjual || '').trim() || 'Lainnya';
+            if (!stats[nm]) stats[nm] = { order: 0, omzet: 0, hpp: (APP_DATA.sellerStats[nm] && Number(APP_DATA.sellerStats[nm].hpp || 0)) || 0 };
+            stats[nm].order += 1;
+            stats[nm].omzet += Number(o.totalDiterima !== undefined ? o.totalDiterima : (o.total || 0));
+          });
+          sBox.innerHTML = Object.keys(stats).sort().map(n => {
+            const s = stats[n];
+            return '<div class="flex justify-between bg-slate-50 rounded-xl p-2.5"><div><p class="font-semibold">' + escHtml(n) + '</p><p class="text-xs text-slate-500">' + s.order + ' order</p></div><div class="text-right"><p class="font-bold">' + fmtRp(s.omzet) + '</p><p class="text-xs text-emerald-700">Laba ' + fmtRp(s.omzet - s.hpp) + '</p></div></div>';
+          }).join('');
+        }
+      };
       window.vsMergeSbOrdersIntoAppData_ = function() {
         const sbOrds = Array.isArray(window._SB_ORDERS_CACHE_) ? window._SB_ORDERS_CACHE_ : [];
         if (!sbOrds.length) return;
@@ -18821,6 +18853,7 @@
           if (typeof renderSalesListTable === 'function') renderSalesListTable();
           if (typeof renderProdListTable === 'function') renderProdListTable();
           if (typeof updateGasSubmenuBadges_ === 'function') updateGasSubmenuBadges_();
+          if (typeof window.vsRefreshDashboardOrdersKpi_ === 'function') window.vsRefreshDashboardOrdersKpi_();
           const mx = APP_DATA.allOrders.reduce((m, x) => Math.max(m, Number(x.no || 0)), 0);
           const nb = document.getElementById('nextOrderBadge');
           if (nb && mx > 0) nb.textContent = '#' + (mx + 1);
@@ -18832,6 +18865,7 @@
         window.renderData = function(d) {
           const res = _origRenderData.apply(this, arguments);
           try { window.vsMergeSbOrdersIntoAppData_(); } catch (_) {}
+          try { if (typeof window.vsRefreshDashboardOrdersKpi_ === 'function') window.vsRefreshDashboardOrdersKpi_(); } catch (_) {}
           try { if (typeof window.vsMergeSbPurchasesIntoAppData_ === 'function') window.vsMergeSbPurchasesIntoAppData_(); } catch (_) {}
           return res;
         };
