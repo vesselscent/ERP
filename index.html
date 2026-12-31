@@ -8602,7 +8602,7 @@
           <td class="px-2.5 py-2 text-center whitespace-nowrap">${o.qty}</td>
           <td class="px-2.5 py-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${payCls}">${escHtml(o.pembayaran)}</span></td>
           <td class="px-2.5 py-2 text-center whitespace-nowrap">${statusBadge}</td>
-          <td class="px-2.5 py-2 text-right whitespace-nowrap font-bold text-slate-900">${fmtRp(o.totalDiterima)}</td>
+          <td class="px-2.5 py-2 text-right whitespace-nowrap font-bold text-slate-900">${fmtRp(o.totalDiterima !== undefined ? o.totalDiterima : o.total)}</td>
           <td class="px-2.5 py-2 text-center whitespace-nowrap">
             <div class="inline-flex gap-1">
               <button onclick="openEditOrderModal(${o.no})" class="px-2 py-1 rounded-lg bg-amber-100 text-amber-800 font-bold text-[10px] hover:bg-amber-200">Edit</button>
@@ -17696,6 +17696,7 @@
                     diskon: totalDiskon,
                     ongkir: ongkir,
                     total: totalDiterima,
+                    totalDiterima: totalDiterima,
                     pembayaran: pembayaran,
                     isReseller: isReseller,
                     isRefill: Boolean(it.isRefill),
@@ -18731,6 +18732,7 @@
           diskon: disc,
           ongkir: ongkir,
           total: tot,
+          totalDiterima: tot,
           pembayaran: (tot > 0 ? 'BELUM BAYAR' : 'BONUS'),
           catatan: String(o.notes || ''),
           status: st === 'PRODUKSI' ? 'ANTRIAN' : st,
