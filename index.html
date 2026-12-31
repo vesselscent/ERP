@@ -14362,7 +14362,7 @@
       <div class="text-center space-y-1.5">
         <img id="vsLoginLogoImg" alt="Vessel Scent" class="mx-auto w-16 h-16 rounded-2xl object-contain" />
         <h2 class="text-lg font-extrabold text-[#1f1b16] tracking-tight">Vessel Scent ERP</h2>
-        <p id="vsLoginSubtitle" class="text-[11px] text-[#6e6556]">Masuk dengan Username &amp; PIN untuk melanjutkan</p>
+        <p id="vsLoginSubtitle" class="text-[11px] text-[#6e6556]">Masuk dengan Username &amp; Password untuk melanjutkan</p>
       </div>
 
       <!-- DEFAULT: LOGIN MASTER ACCOUNT (USERNAME & PIN) -->
@@ -14372,8 +14372,8 @@
           <input type="text" id="loginUsername" autocomplete="username" placeholder="Contoh: admin" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-[#b58e47]" required />
         </label>
         <label class="block space-y-1">
-          <span class="font-semibold text-slate-700">PIN</span>
-          <input type="password" inputmode="numeric" id="loginPin" autocomplete="current-password" placeholder="Masukkan PIN" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-[#b58e47]" required />
+          <span class="font-semibold text-slate-700">Password</span>
+          <input type="password" inputmode="text" id="loginPin" autocomplete="current-password" placeholder="Masukkan Password" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-[#b58e47]" required />
         </label>
         <div id="loginError" class="hidden rounded-xl bg-rose-50 border border-rose-200 text-rose-700 px-3 py-2 text-[11px] font-semibold"></div>
         <button type="submit" id="loginSubmitBtn" class="w-full py-2.5 rounded-xl bg-[#1f1b16] hover:bg-black text-white text-sm font-bold shadow-sm">Masuk</button>
@@ -18505,7 +18505,7 @@
         if (sub) {
           sub.textContent = isSb
             ? 'Masuk langsung ke database Supabase (tanpa Code.gs)'
-            : 'Masuk dengan Username & PIN untuk melanjutkan';
+            : 'Masuk dengan Username & Password untuk melanjutkan';
         }
         if (isSb) {
           const kw = document.getElementById('vsFullSbKeyWrap');
