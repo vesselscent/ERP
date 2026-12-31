@@ -19210,6 +19210,23 @@
         });
         APP_DATA.prodDoneNos = Array.from(_pSet);
         APP_DATA.shipDoneNos = Array.from(_sSet);
+        // Hapus permanen semua order yang berstatus VOID di Supabase agar tidak dihidupkan lagi oleh Google Sheets!
+        const _voidNos = new Set();
+        sbOrds.forEach(raw => {
+          if (String(raw.status || '').toUpperCase() === 'VOID') {
+            const vn = parseInt(String(raw.order_no || '').replace(/[^0-9]/g, ''), 10) || 0;
+            if (vn) _voidNos.add(vn);
+          }
+        });
+        let removed = 0;
+        if (_voidNos.size > 0) {
+          ['allOrders', 'recentOrders', 'orders'].forEach(k => {
+            if (!Array.isArray(APP_DATA[k])) return;
+            const before = APP_DATA[k].length;
+            APP_DATA[k] = APP_DATA[k].filter(x => !_voidNos.has(Number(x.no || 0)));
+            if (APP_DATA[k].length < before) removed += (before - APP_DATA[k].length);
+          });
+        }
         let added = 0;
         const primary = Array.isArray(APP_DATA.allOrders) ? APP_DATA.allOrders : (Array.isArray(APP_DATA.recentOrders) ? APP_DATA.recentOrders : []);
         const have = new Set(primary.map(x => Number(x.no || 0)));
@@ -19223,7 +19240,7 @@
             added++;
           }
         });
-        if (added > 0) {
+        if (added > 0 || removed > 0) {
           ['allOrders', 'recentOrders', 'orders'].forEach(k => {
             if (!Array.isArray(APP_DATA[k])) APP_DATA[k] = (k === 'allOrders' ? primary.slice() : []);
             const setK = new Set(APP_DATA[k].map(x => Number(x.no || 0)));
@@ -19518,6 +19535,12 @@
         }
         if (!Array.isArray(APP_DATA.allPurchases)) {
           APP_DATA.allPurchases = Array.isArray(APP_DATA.recentPurchases) ? APP_DATA.recentPurchases.slice() : [];
+        }
+        const _voidPurs = new Set(sbPurs.filter(x => String(x.status || '').toUpperCase() === 'VOID').map(x => String(x.purchase_no || x.ref_no || '').trim().toUpperCase()).filter(Boolean));
+        if (_voidPurs.size > 0) {
+          ['allPurchases', 'recentPurchases'].forEach(k => {
+            if (Array.isArray(APP_DATA[k])) APP_DATA[k] = APP_DATA[k].filter(x => !_voidPurs.has(String((x && x.inv) || '').trim().toUpperCase()));
+          });
         }
         const have = new Set(APP_DATA.allPurchases.map(x => String((x && x.inv) || '').trim().toUpperCase()).filter(Boolean));
         let added = 0;
