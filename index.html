@@ -13323,13 +13323,166 @@
       if (GAS_ACTIVE_PAGE === 'account') switchAccountTab(user.isAdmin ? 'users' : 'pin');
     }
 
-    function doLogin() {
+    // --- Supabase Auth Unified Login Helper ---
+    window.VS_DEFAULT_SB_URL_ = 'https://vidmqwipgspjjbhciwdw.supabase.co';
+    window.VS_DEFAULT_SB_PUB_KEY_ = ''; // Opsional: isi sb_publishable_... jika ingin perangkat baru otomatis konek tanpa isi manual
+    window.VS_ADMIN_AUTH_EMAIL_MAP_ = {
+      'admin': 'exitium.harlox@gmail.com',
+      'it': 'exitium.harlox@gmail.com',
+      'itadmin': 'exitium.harlox@gmail.com'
+    };
+
+    window.vsResolveSbConfig_ = function() {
+      const url = (localStorage.getItem('vs_sb_url_v1') || window.VS_DEFAULT_SB_URL_ || '').trim().replace(/\/+$/, '');
+      const key = (localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_ || '').trim();
+      return { url, key };
+    };
+
+    window.vsFinishErpLogin_ = function(userObj, btn) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Masuk'; }
+      if (!userObj) return;
+      if (!userObj.timPenjual && userObj.tim) userObj.timPenjual = userObj.tim;
+      try { sessionStorage.setItem('vs_erp_user', JSON.stringify(userObj)); } catch (_) {}
+      if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
+      try { window.scrollTo(0, 0); } catch (_) {}
+      const pEl = document.getElementById('loginPin');
+      if (pEl) pEl.value = '';
+      if (typeof ORDER_CART !== 'undefined' && Array.isArray(ORDER_CART)) ORDER_CART.length = 0;
+      if (typeof SELECTED_PROD_NOS !== 'undefined' && SELECTED_PROD_NOS.clear) SELECTED_PROD_NOS.clear();
+      if (typeof SELECTED_SALES_NOS !== 'undefined' && SELECTED_SALES_NOS.clear) SELECTED_SALES_NOS.clear();
+      if (typeof toggleSidebar === 'function') toggleSidebar(false);
+      applyRbacUi(userObj);
+      if (typeof renderOrderCart === 'function') renderOrderCart();
+      const _rLbl = (String(userObj.roleLabel || userObj.role || '').trim().toUpperCase() === 'SALES' || String(userObj.roleLabel || '').trim().toUpperCase() === 'TIM SALES') ? 'Mitra' : (userObj.roleLabel || userObj.role);
+      const _needReload = Boolean(userObj.isDemo || !APP_DATA || window._VS_WAS_DEMO_);
+      window._VS_WAS_DEMO_ = Boolean(userObj.isDemo);
+      if (!_needReload && APP_DATA) {
+        showToast('Selamat datang, ' + userObj.nama + ' (' + _rLbl + ')!', false);
+        if (typeof renderData === 'function') renderData(APP_DATA);
+      } else {
+        const _sbLoginOn = !userObj.isDemo && Boolean((localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_) && (sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1')));
+        if (_sbLoginOn) {
+          showToast('Selamat datang, ' + userObj.nama + ' (' + _rLbl + ')!', false);
+          if (typeof window.vsHydrateFastFromSupabase_ === 'function') window.vsHydrateFastFromSupabase_();
+        } else {
+          showToast('Selamat datang, ' + userObj.nama + ' (' + _rLbl + ')! Memuat data...', false);
+          if (typeof setInitialLoading_ === 'function') setInitialLoading_(true);
+        }
+        if (typeof google !== 'undefined' && google.script && google.script.run) {
+          google.script.run
+            .withSuccessHandler(d => { if (typeof setInitialLoading_ === 'function') setInitialLoading_(false); if (d && typeof renderData === 'function') renderData(d); })
+            .withFailureHandler(() => { if (typeof setInitialLoading_ === 'function') setInitialLoading_(false); })[userObj.isDemo ? 'getDemoBootstrapData' : 'getBootstrapData']();
+        }
+      }
+      // Sinkronkan indikator DB hijau
+      if (!userObj.isDemo) {
+        ['vsSbOpenBtn', 'vsSbOpenBtnMob'].forEach(id => {
+          const b = document.getElementById(id);
+          if (b) b.style.color = '#059669';
+        });
+      }
+    };
+
+    window.vsEnsureSbTokenFresh_ = async function() {
+      try {
+        const cfg = window.vsResolveSbConfig_();
+        const rt = sessionStorage.getItem('vs_sb_refresh_v1') || localStorage.getItem('vs_sb_refresh_v1') || '';
+        const exp = Number(sessionStorage.getItem('vs_sb_expires_at_v1') || localStorage.getItem('vs_sb_expires_at_v1') || 0);
+        if (!cfg.url || !cfg.key || !rt) return false;
+        if (exp && Date.now() < exp - 300000) return true; // Masih > 5 menit
+        const res = await fetch(cfg.url + '/auth/v1/token?grant_type=refresh_token', {
+          method: 'POST',
+          headers: { 'apikey': cfg.key, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: rt })
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (!data || !data.access_token) return false;
+        const expAt = String(Date.now() + (Number(data.expires_in || 3600) * 1000));
+        sessionStorage.setItem('vs_sb_token_v1', data.access_token);
+        localStorage.setItem('vs_sb_token_v1', data.access_token);
+        sessionStorage.setItem('vs_sb_expires_at_v1', expAt);
+        localStorage.setItem('vs_sb_expires_at_v1', expAt);
+        if (data.refresh_token) {
+          sessionStorage.setItem('vs_sb_refresh_v1', data.refresh_token);
+          localStorage.setItem('vs_sb_refresh_v1', data.refresh_token);
+        }
+        return true;
+      } catch (_) {
+        return false;
+      }
+    };
+    setInterval(() => { try { window.vsEnsureSbTokenFresh_(); } catch (_) {} }, 300000);
+
+    async function doLogin() {
       const u = (document.getElementById('loginUsername').value || '').trim();
       const p = (document.getElementById('loginPin').value || '').trim();
       const errEl = document.getElementById('loginError');
       const btn = document.getElementById('loginSubmitBtn');
       if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+      if (!u || !p) {
+        if (errEl) { errEl.textContent = 'Username dan PIN / Password wajib diisi.'; errEl.classList.remove('hidden'); }
+        return;
+      }
       if (btn) { btn.disabled = true; btn.textContent = 'Memeriksa...'; }
+
+      const uLower = u.toLowerCase();
+      const isDemoLogin = (uLower === 'demo' && p === '1234');
+      const sbCfg = window.vsResolveSbConfig_();
+
+      // 1. Jika bukan akun demo dan Publishable Key tersedia -> verifikasi langsung via Supabase Auth!
+      if (!isDemoLogin && sbCfg.url && sbCfg.key) {
+        try {
+          const email = uLower.includes('@')
+            ? uLower
+            : ((window.VS_ADMIN_AUTH_EMAIL_MAP_ && window.VS_ADMIN_AUTH_EMAIL_MAP_[uLower]) || (uLower + '@vesselscent.local'));
+          const authRes = await fetch(sbCfg.url + '/auth/v1/token?grant_type=password', {
+            method: 'POST',
+            headers: { 'apikey': sbCfg.key, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: email, password: p })
+          });
+          const authData = await authRes.json().catch(() => ({}));
+          if (!authRes.ok || !authData.access_token) {
+            throw new Error(authData.error_description || authData.msg || authData.message || 'Username atau PIN / Password salah.');
+          }
+          const expAt = String(Date.now() + (Number(authData.expires_in || 3600) * 1000));
+          localStorage.setItem('vs_sb_url_v1', sbCfg.url);
+          localStorage.setItem('vs_sb_pub_v1', sbCfg.key);
+          sessionStorage.setItem('vs_sb_token_v1', authData.access_token);
+          localStorage.setItem('vs_sb_token_v1', authData.access_token);
+          sessionStorage.setItem('vs_sb_email_v1', (authData.user && authData.user.email) || email);
+          localStorage.setItem('vs_sb_email_v1', (authData.user && authData.user.email) || email);
+          sessionStorage.setItem('vs_sb_expires_at_v1', expAt);
+          localStorage.setItem('vs_sb_expires_at_v1', expAt);
+          if (authData.refresh_token) {
+            sessionStorage.setItem('vs_sb_refresh_v1', authData.refresh_token);
+            localStorage.setItem('vs_sb_refresh_v1', authData.refresh_token);
+          }
+
+          // Ambil profil & role dari RPC erp_get_my_profile()
+          const profRes = await fetch(sbCfg.url + '/rest/v1/rpc/erp_get_my_profile', {
+            method: 'POST',
+            headers: {
+              'apikey': sbCfg.key,
+              'Authorization': 'Bearer ' + authData.access_token,
+              'Content-Type': 'application/json'
+            },
+            body: '{}'
+          });
+          const profData = await profRes.json().catch(() => ({}));
+          if (!profRes.ok || !profData || !profData.ok || !profData.user) {
+            throw new Error((profData && (profData.message || profData.error)) || 'Profil ERP belum terhubung di Supabase (pastikan 24_supabase_auth_profile.sql sudah dijalankan).');
+          }
+          window.vsFinishErpLogin_(profData.user, btn);
+          return;
+        } catch (err) {
+          if (btn) { btn.disabled = false; btn.textContent = 'Masuk'; }
+          if (errEl) { errEl.textContent = (err && err.message) || String(err); errEl.classList.remove('hidden'); }
+          return;
+        }
+      }
+
+      // 2. Fallback Apps Script (khusus akun demo atau perangkat yang belum pernah menyimpan Publishable Key)
       google.script.run
         .withSuccessHandler(res => {
           if (btn) { btn.disabled = false; btn.textContent = 'Masuk'; }
@@ -13337,36 +13490,7 @@
             if (errEl) { errEl.textContent = (res && res.message) || 'Login gagal.'; errEl.classList.remove('hidden'); }
             return;
           }
-          try { sessionStorage.setItem('vs_erp_user', JSON.stringify(res.user)); } catch (_) {}
-          if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
-          try { window.scrollTo(0, 0); } catch (_) {}
-          document.getElementById('loginPin').value = '';
-          // Reset state & refresh fresh data for the newly logged-in account
-          if (typeof ORDER_CART !== 'undefined' && Array.isArray(ORDER_CART)) ORDER_CART.length = 0;
-          if (typeof SELECTED_PROD_NOS !== 'undefined' && SELECTED_PROD_NOS.clear) SELECTED_PROD_NOS.clear();
-          if (typeof SELECTED_SALES_NOS !== 'undefined' && SELECTED_SALES_NOS.clear) SELECTED_SALES_NOS.clear();
-          if (typeof toggleSidebar === 'function') toggleSidebar(false);
-          applyRbacUi(res.user);
-          if (typeof renderOrderCart === 'function') renderOrderCart();
-          const _rLbl = (String(res.user.roleLabel || res.user.role || '').trim().toUpperCase() === 'SALES' || String(res.user.roleLabel || '').trim().toUpperCase() === 'TIM SALES') ? 'Mitra' : (res.user.roleLabel || res.user.role);
-          const _needReload = Boolean(res.user.isDemo || !APP_DATA || window._VS_WAS_DEMO_);
-          window._VS_WAS_DEMO_ = Boolean(res.user.isDemo);
-          if (!_needReload && APP_DATA) {
-            showToast('Selamat datang, ' + res.user.nama + ' (' + _rLbl + ')!', false);
-            if (typeof renderData === 'function') renderData(APP_DATA);
-          } else {
-            const _sbLoginOn = !res.user.isDemo && Boolean(localStorage.getItem('vs_sb_pub_v1') && localStorage.getItem('vs_sb_token_v1'));
-            if (_sbLoginOn) {
-              showToast('Selamat datang, ' + res.user.nama + ' (' + _rLbl + ')!', false);
-              if (typeof window.vsHydrateFastFromSupabase_ === 'function') window.vsHydrateFastFromSupabase_();
-            } else {
-              showToast('Selamat datang, ' + res.user.nama + ' (' + _rLbl + ')! Memuat data...', false);
-              if (typeof setInitialLoading_ === 'function') setInitialLoading_(true);
-            }
-            google.script.run
-              .withSuccessHandler(d => { if (typeof setInitialLoading_ === 'function') setInitialLoading_(false); if (d && typeof renderData === 'function') renderData(d); })
-              .withFailureHandler(() => { if (typeof setInitialLoading_ === 'function') setInitialLoading_(false); })[res.user.isDemo ? 'getDemoBootstrapData' : 'getBootstrapData']();
-          }
+          window.vsFinishErpLogin_(res.user, btn);
         })
         .withFailureHandler(err => {
           if (btn) { btn.disabled = false; btn.textContent = 'Masuk'; }
@@ -13401,7 +13525,25 @@
 
     function doLogout() {
       const wasDemo = Boolean(window._VS_WAS_DEMO_ || (typeof CURRENT_USER !== 'undefined' && CURRENT_USER && CURRENT_USER.isDemo));
-      try { sessionStorage.removeItem('vs_erp_user'); } catch (_) {}
+      try {
+        const _sbCfgOut = (typeof window.vsResolveSbConfig_ === 'function') ? window.vsResolveSbConfig_() : { url: '', key: '' };
+        const _sbTokOut = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
+        if (!wasDemo && _sbCfgOut.url && _sbCfgOut.key && _sbTokOut) {
+          fetch(_sbCfgOut.url + '/auth/v1/logout', {
+            method: 'POST',
+            headers: { 'apikey': _sbCfgOut.key, 'Authorization': 'Bearer ' + _sbTokOut }
+          }).catch(() => {});
+        }
+        sessionStorage.removeItem('vs_erp_user');
+        ['vs_sb_token_v1', 'vs_sb_refresh_v1', 'vs_sb_email_v1', 'vs_sb_expires_at_v1'].forEach(k => {
+          sessionStorage.removeItem(k);
+          localStorage.removeItem(k);
+        });
+        ['vsSbOpenBtn', 'vsSbOpenBtnMob'].forEach(id => {
+          const b = document.getElementById(id);
+          if (b) b.style.color = '';
+        });
+      } catch (_) {}
       if (typeof CURRENT_USER !== 'undefined') CURRENT_USER = null;
       if (typeof toggleSidebar === 'function') toggleSidebar(false);
       if (wasDemo) {
@@ -13596,7 +13738,7 @@
       const tb = document.getElementById('userTableBody');
       const total = USERS_CACHE.length;
       const aktif = USERS_CACHE.filter(u => u.status === 'AKTIF').length;
-      const salesCnt = USERS_CACHE.filter(u => u.role === 'SALES').length;
+      const salesCnt = USERS_CACHE.filter(u => u.role === 'SALES' || u.role === 'MITRA').length;
       const prodFin = USERS_CACHE.filter(u => u.role === 'PRODUKSI' || u.role === 'FINANCE').length;
       if (grid) {
         grid.innerHTML = [
