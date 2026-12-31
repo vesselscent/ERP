@@ -17812,11 +17812,16 @@
             const period = activePeriod();
             try {
               for (const it of items) {
-                const match = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.stockItems))
-                  ? APP_DATA.stockItems.find(s => s.nama === it.deskripsi || s.kode === it.deskripsi)
-                  : null;
-                const sku = match ? match.kode : it.deskripsi;
-                const val = Math.round(Math.abs(it.deltaQty) * (it.unitCost || (match ? Number(match.avgCost || 0) : 0)) * 100) / 100;
+                const keyNorm = String(it.deskripsi || '').trim().toUpperCase();
+                const sbInv = Array.isArray(window._SB_INV_CACHE_) ? window._SB_INV_CACHE_ : [];
+                const appInv = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.allStock))
+                  ? APP_DATA.allStock
+                  : ((typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.stockItems)) ? APP_DATA.stockItems : []);
+                const sbMatch = sbInv.find(s => String(s.sku || '').trim().toUpperCase() === keyNorm || String(s.item_name || '').trim().toUpperCase() === keyNorm);
+                const appMatch = appInv.find(s => String(s.kode || '').trim().toUpperCase() === keyNorm || String(s.nama || '').trim().toUpperCase() === keyNorm);
+                const sku = sbMatch ? String(sbMatch.sku) : (appMatch ? String(appMatch.kode) : String(it.deskripsi || '').trim());
+                const baseCost = sbMatch ? Number(sbMatch.avg_cost || 0) : (appMatch ? Number(appMatch.avgCost || appMatch.harga || 0) : 0);
+                const val = Math.round(Math.abs(it.deltaQty) * (it.unitCost || baseCost) * 100) / 100;
                 const gl = val > 0 ? (it.deltaQty > 0
                   ? [{ account_code: '110000', debit: val, credit: 0, description: 'OPNAME + ' + sku }, { account_code: offsetAkun, debit: 0, credit: val, description: 'OPNAME + ' + sku }]
                   : [{ account_code: offsetAkun, debit: val, credit: 0, description: 'OPNAME - ' + sku }, { account_code: '110000', debit: 0, credit: val, description: 'OPNAME - ' + sku }]
