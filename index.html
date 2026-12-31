@@ -18946,18 +18946,23 @@
         let alat = 0, diskBeli = 0;
         rows.forEach(x => {
           const code = String(x.account_code || '').trim();
-          const v = Number(x.ending_balance || 0);
-          byCode[code] = v;
-          sumD += Number(x.total_debit || 0);
-          sumC += Number(x.total_credit || 0);
+          const d = Number(x.total_debit || 0);
+          const c = Number(x.total_credit || 0);
+          const vEnd = Number(x.ending_balance || 0);
+          const norm = String(x.normal_balance || 'D').toUpperCase();
+          // Mutasi periode berjalan saja (tanpa saldo_awal kumulatif bulan sebelumnya)
+          const vMut = norm === 'K' ? (c - d) : (d - c);
+          byCode[code] = vEnd;
+          sumD += d;
+          sumC += c;
           const cat = String(x.category || '').toUpperCase();
           const nm = String(x.account_name || '').toUpperCase();
-          if (cat === 'PENDAPATAN') pjl += v;
-          else if (cat === 'HPP') hpp += v;
-          else if (cat === 'BEBAN') bbn += v;
-          else if (cat === 'LAINNYA') { if (x.normal_balance === 'K') pl += v; else bl += v; }
-          if (code === '610021' || nm.indexOf('DISKON PEMBELIAN') !== -1) diskBeli += Math.abs(v);
-          if (nm.indexOf('ALAT PERLENGKAPAN') !== -1 && nm.indexOf('AKUM') === -1) alat += v;
+          if (cat === 'PENDAPATAN') pjl += vMut;
+          else if (cat === 'HPP') hpp += vMut;
+          else if (cat === 'BEBAN') bbn += vMut;
+          else if (cat === 'LAINNYA') { if (norm === 'K') pl += vMut; else bl += vMut; }
+          if (code === '610021' || nm.indexOf('DISKON PEMBELIAN') !== -1) diskBeli += Math.abs(vMut);
+          if ((cat === 'ASET' && nm.indexOf('ALAT PERLENGKAPAN') !== -1 && nm.indexOf('AKUM') === -1) || code === '120001') alat += vEnd;
         });
         const lk = pjl - hpp;
         const lb = lk - bbn + pl - bl;
@@ -18970,8 +18975,12 @@
 
         const sbOrds = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.allOrders)) ? APP_DATA.allOrders : [];
         const ordCnt = sbOrds.length || ((Array.isArray(window._SB_ORDERS_CACHE_) ? window._SB_ORDERS_CACHE_.length : 0));
-        const sbPurs = Array.isArray(window._SB_PURCHASES_CACHE_) ? window._SB_PURCHASES_CACHE_ : [];
-        const totBeli = sbPurs.filter(x => String(x.status || '').toUpperCase() !== 'VOID').reduce((a, x) => a + Number(x.total_amount || 0), 0);
+        const sbPurs = (Array.isArray(window._SB_PURCHASES_CACHE_) && window._SB_PURCHASES_CACHE_.length)
+          ? window._SB_PURCHASES_CACHE_
+          : ((typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.allPurchases)) ? APP_DATA.allPurchases : []);
+        const totBeli = sbPurs
+          .filter(x => String(x.status || '').toUpperCase() !== 'VOID')
+          .reduce((a, x) => a + Number(x.total_amount !== undefined ? x.total_amount : (x.total || 0)), 0);
         const alertCnt = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.alertList)) ? APP_DATA.alertList.length : '-';
         const susut = (typeof APP_DATA !== 'undefined' && APP_DATA && APP_DATA.assetDepTotal) ? fmtRp(APP_DATA.assetDepTotal) + '/bln' : 'Supabase';
 
