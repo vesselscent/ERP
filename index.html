@@ -7634,7 +7634,8 @@
       let savedDemo = false;
       try { const u = JSON.parse(sessionStorage.getItem('vs_erp_user') || 'null'); savedDemo = Boolean(u && u.isDemo); } catch (_) {}
       const fn = savedDemo ? 'getDemoBootstrapData' : 'getBootstrapData';
-      setInitialLoading_(true);
+      const _sbBootOn = !savedDemo && Boolean(localStorage.getItem('vs_sb_pub_v1') && localStorage.getItem('vs_sb_token_v1'));
+      if (!_sbBootOn) setInitialLoading_(true);
       google.script.run
         .withSuccessHandler(d => { setInitialLoading_(false); renderData(d); })
         .withFailureHandler(err => { setInitialLoading_(false); showToast('Gagal memuat: ' + err.message, true); })[fn]();
@@ -13262,8 +13263,14 @@
             showToast('Selamat datang, ' + res.user.nama + ' (' + _rLbl + ')!', false);
             if (typeof renderData === 'function') renderData(APP_DATA);
           } else {
-            showToast('Selamat datang, ' + res.user.nama + ' (' + _rLbl + ')! Memuat data...', false);
-            if (typeof setInitialLoading_ === 'function') setInitialLoading_(true);
+            const _sbLoginOn = !res.user.isDemo && Boolean(localStorage.getItem('vs_sb_pub_v1') && localStorage.getItem('vs_sb_token_v1'));
+            if (_sbLoginOn) {
+              showToast('Selamat datang, ' + res.user.nama + ' (' + _rLbl + ')!', false);
+              if (typeof window.vsHydrateFastFromSupabase_ === 'function') window.vsHydrateFastFromSupabase_();
+            } else {
+              showToast('Selamat datang, ' + res.user.nama + ' (' + _rLbl + ')! Memuat data...', false);
+              if (typeof setInitialLoading_ === 'function') setInitialLoading_(true);
+            }
             google.script.run
               .withSuccessHandler(d => { if (typeof setInitialLoading_ === 'function') setInitialLoading_(false); if (d && typeof renderData === 'function') renderData(d); })
               .withFailureHandler(() => { if (typeof setInitialLoading_ === 'function') setInitialLoading_(false); })[res.user.isDemo ? 'getDemoBootstrapData' : 'getBootstrapData']();
@@ -19439,8 +19446,13 @@
               }));
             }
           }
-          // Sembunyikan spinner "Memuat data..." segera setelah dropdown terisi dari Supabase
+          // Sembunyikan spinner "Memuat data..." / "Memproses..." segera setelah data Supabase tampil
           if (typeof setInitialLoading_ === 'function') setInitialLoading_(false);
+          if (typeof _vsRpcCount !== 'undefined') { _vsRpcCount = 0; }
+          if (typeof vsUpdateTopLoader_ === 'function') try { vsUpdateTopLoader_(); } catch (_) {}
+          if (document.body) { document.body.classList.remove('vs-rpc-loading', 'vs-data-loading'); }
+          const _bp = document.getElementById('vsBootPill');
+          if (_bp) _bp.style.display = 'none';
           if (typeof recalcOrder === 'function') try { recalcOrder(); } catch (_) {}
         } catch (err) {
           console.warn('[vsHydrateFast]', err);
