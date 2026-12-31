@@ -18641,5 +18641,319 @@
       }
     })();
   </script>
+
+  <script>
+    /* =====================================================================
+     * VESSEL SCENT ERP - PAKET C INTERCEPTOR (runAction -> Supabase RPC)
+     * Otomatis aktif saat device terhubung ke ● DB (Supabase).
+     * Jika belum login Supabase atau aksi belum dimigrasi, otomatis fallback
+     * ke Apps Script (Code.gs) agar operasional tidak pernah terputus.
+     * ===================================================================== */
+    (function() {
+      if (window._vsPaketCPatched_) return;
+      window._vsPaketCPatched_ = true;
+
+      function sbReady() {
+        const key = localStorage.getItem('vs_sb_pub_v1') || '';
+        const tok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
+        return Boolean(key && tok && typeof window.vsSbCallRpc_ === 'function');
+      }
+      function activePeriod() {
+        return String(window._ACTIVE_PERIOD_LABEL_ || (document.getElementById('topPeriodBadge') && document.getElementById('topPeriodBadge').textContent) || 'DES-26')
+          .trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+      }
+      function actor() {
+        return sessionStorage.getItem('vs_sb_email_v1') || localStorage.getItem('vs_sb_email_v1') || 'web-user';
+      }
+      function mapCashAccount(val) {
+        const s = String(val || '').toUpperCase().trim();
+        if (s === '112001' || s.includes('SEABANK') || s.includes('BCA') || s.includes('BANK')) return '112001';
+        if (s === '111010' || s.includes('TUNAI') || s.includes('CASH')) return '111010';
+        return '112010';
+      }
+
+      const _origRunAction = window.runAction;
+      if (typeof _origRunAction !== 'function') return;
+
+      async function trySupabaseAction(fn, payload) {
+        const p = activePeriod();
+        const act = actor();
+        const pl = payload && typeof payload === 'object' ? payload : {};
+
+        switch (fn) {
+          case 'submitBatchOpname': {
+            const items = Array.isArray(pl.items) ? pl.items : [];
+            const r = await window.vsSbCallRpc_('submit_batch_opname', {
+              p_period_code: p,
+              p_items: items,
+              p_actor: act
+            });
+            return {
+              ok: true,
+              message: 'Opname tersimpan ke Supabase (' + ((r.data && r.data.adjusted_items) || 0) + ' item, ' + r.ms + ' ms).',
+              rpc: r.data
+            };
+          }
+
+          case 'settleReceivable': {
+            const no = String(pl.orderNo || '').replace(/^#/, '');
+            const amt = Number(pl.amount || 0);
+            if (!(amt > 0)) return null; // fallback jika nominal tidak dikirim dari UI
+            const r = await window.vsSbCallRpc_('settle_receivable_or_payable', {
+              p_period_code: p,
+              p_kind: 'AR',
+              p_ref_no: 'SLS-' + no,
+              p_amount: amt,
+              p_cash_account: mapCashAccount(pl.metode),
+              p_date: pl.date || new Date().toISOString().slice(0, 10),
+              p_desc: 'Pelunasan Piutang Order #' + no,
+              p_actor: act
+            });
+            return { ok: true, message: 'Pelunasan piutang #' + no + ' tersimpan di Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'settleReceivablesBatch': {
+            const nos = Array.isArray(pl.orderNos) ? pl.orderNos : [];
+            const amt = Number(pl.amount || 0);
+            if (!nos.length || !(amt > 0)) return null;
+            const ref = 'SLS-BATCH-' + nos.join(',');
+            const r = await window.vsSbCallRpc_('settle_receivable_or_payable', {
+              p_period_code: p,
+              p_kind: 'AR',
+              p_ref_no: ref.slice(0, 60),
+              p_amount: amt,
+              p_cash_account: mapCashAccount(pl.metode),
+              p_date: pl.date || new Date().toISOString().slice(0, 10),
+              p_desc: 'Pelunasan Piutang Batch (' + nos.length + ' order)',
+              p_actor: act
+            });
+            return { ok: true, message: 'Pelunasan ' + nos.length + ' piutang tersimpan di Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'settlePayable': {
+            const inv = String(pl.inv || '').trim();
+            const amt = Number(pl.amount || 0);
+            if (!inv || !(amt > 0)) return null;
+            const r = await window.vsSbCallRpc_('settle_receivable_or_payable', {
+              p_period_code: p,
+              p_kind: 'AP',
+              p_ref_no: inv,
+              p_amount: amt,
+              p_cash_account: mapCashAccount(pl.metode),
+              p_date: pl.date || new Date().toISOString().slice(0, 10),
+              p_desc: 'Pelunasan Hutang ' + inv,
+              p_actor: act
+            });
+            return { ok: true, message: 'Pelunasan hutang ' + inv + ' tersimpan di Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'settlePayablesBatch': {
+            const invs = Array.isArray(pl.invoices) ? pl.invoices : [];
+            const amt = Number(pl.amount || 0);
+            if (!invs.length || !(amt > 0)) return null;
+            const r = await window.vsSbCallRpc_('settle_receivable_or_payable', {
+              p_period_code: p,
+              p_kind: 'AP',
+              p_ref_no: ('AP-BATCH-' + invs.join(',')).slice(0, 60),
+              p_amount: amt,
+              p_cash_account: mapCashAccount(pl.metode),
+              p_date: pl.date || new Date().toISOString().slice(0, 10),
+              p_desc: 'Pelunasan Hutang Batch (' + invs.length + ' invoice)',
+              p_actor: act
+            });
+            return { ok: true, message: 'Pelunasan ' + invs.length + ' hutang tersimpan di Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'deleteOrder': {
+            const no = String(payload || '').replace(/^#/, '');
+            if (!no) return null;
+            const r = await window.vsSbCallRpc_('void_order_atomic', {
+              p_period_code: p,
+              p_order_no: '#' + no,
+              p_actor: act
+            });
+            return { ok: true, message: 'Order #' + no + ' berhasil di-void di Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'deletePurchaseRow': {
+            const pno = String(payload || '').trim();
+            if (!pno) return null;
+            const r = await window.vsSbCallRpc_('delete_purchase_row', {
+              p_period_code: p,
+              p_purchase_no: pno,
+              p_actor: act
+            });
+            return { ok: true, message: 'Pembelian ' + pno + ' dihapus dari Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'deletePurchaseRowsBatch': {
+            const rows = Array.isArray(payload) ? payload : [];
+            if (!rows.length) return null;
+            await Promise.all(rows.map(rw => window.vsSbCallRpc_('delete_purchase_row', {
+              p_period_code: p,
+              p_purchase_no: String(rw),
+              p_actor: act
+            })));
+            return { ok: true, message: rows.length + ' baris pembelian dihapus dari Supabase.' };
+          }
+
+          case 'recordPayroll': {
+            const r = await window.vsSbCallRpc_('record_payroll_entry', {
+              p_period_code: p,
+              p_date: pl.date || new Date().toISOString().slice(0, 10),
+              p_amount: Number(pl.nominal || 0),
+              p_cash_account: mapCashAccount(pl.sumberAkun),
+              p_desc: pl.keterangan || ('Beban Gaji / Payroll ' + p),
+              p_actor: act
+            });
+            return { ok: true, message: 'Payroll tercatat di Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'recordTaxPayment': {
+            const r = await window.vsSbCallRpc_('record_tax_payment_entry', {
+              p_period_code: pl.periode || p,
+              p_date: pl.tglBayar || new Date().toISOString().slice(0, 10),
+              p_amount: Number(pl.jumlah || 0),
+              p_cash_account: mapCashAccount(pl.akunBayar),
+              p_tax_account: '210020',
+              p_desc: 'Pembayaran Pajak ' + (pl.periode || p) + (pl.ntpn ? (' • NTPN ' + pl.ntpn) : ''),
+              p_actor: act
+            });
+            return { ok: true, message: 'Pembayaran pajak tercatat di Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'payBagiHasil': {
+            const r = await window.vsSbCallRpc_('pay_bagi_hasil_entry', {
+              p_period_code: pl.periode || p,
+              p_date: pl.date || new Date().toISOString().slice(0, 10),
+              p_mitra: String(pl.penerima || ''),
+              p_amount: Number(pl.nominal || 0),
+              p_cash_account: mapCashAccount(pl.sumberAkun),
+              p_desc: 'Bagi Hasil ' + (pl.periode || p) + ' - ' + (pl.penerima || ''),
+              p_actor: act
+            });
+            return { ok: true, message: 'Bagi hasil ' + (pl.penerima || '') + ' tercatat di Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'recordCadanganBarangRusak': {
+            const r = await window.vsSbCallRpc_('record_cadangan_rusak_entry', {
+              p_period_code: p,
+              p_date: pl.date || new Date().toISOString().slice(0, 10),
+              p_amount: Number(pl.nominal || 0),
+              p_desc: pl.keterangan || ('Cadangan Barang Rusak ' + (pl.pct || 3) + '% ' + p),
+              p_actor: act
+            });
+            return { ok: true, message: 'Cadangan barang rusak tercatat di Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'completeFgRequest': {
+            const reqIds = Array.isArray(pl.reqIds) ? pl.reqIds : (pl.reqId ? [pl.reqId] : []);
+            if (!reqIds.length) return null;
+            await Promise.all(reqIds.map(id => window.vsSbCallRpc_('complete_fg_request', {
+              p_id: Number(id),
+              p_actor: act
+            })));
+            return { ok: true, message: reqIds.length + ' permintaan FG selesai di Supabase.' };
+          }
+
+          case 'deleteFgRequest': {
+            const id = Number(payload || 0);
+            if (!id) return null;
+            const r = await window.vsSbCallRpc_('delete_fg_request', {
+              p_id: id,
+              p_actor: act
+            });
+            return { ok: true, message: 'Permintaan FG dihapus dari Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          case 'setOrdersShippedBatch': {
+            const nos = Array.isArray(pl.orderNos) ? pl.orderNos : [];
+            if (!nos.length) return null;
+            await Promise.all(nos.map(no => window.vsSbCallRpc_('set_order_delivery_status', {
+              p_period_code: p,
+              p_order_no: '#' + String(no).replace(/^#/, ''),
+              p_shipped: Boolean(pl.done),
+              p_actor: act
+            })));
+            if (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.orders)) {
+              const setNos = new Set(nos.map(n => Number(n)));
+              APP_DATA.orders.forEach(o => {
+                if (setNos.has(Number(o.no))) { o.shipped = Boolean(pl.done); }
+              });
+            }
+            return { ok: true, message: nos.length + ' order diperbarui status antar di Supabase.' };
+          }
+
+          case 'completeProductionBatch': {
+            const nos = Array.isArray(pl.orderNos) ? pl.orderNos : [];
+            if (!nos.length) return null;
+            await Promise.all(nos.map(no => window.vsSbCallRpc_('complete_production_order', {
+              p_period_code: p,
+              p_order_no: '#' + String(no).replace(/^#/, ''),
+              p_bom_lines: [],
+              p_actor: act
+            })));
+            return { ok: true, message: nos.length + ' order selesai produksi di Supabase.' };
+          }
+
+          case 'addFinishedGoodsStock':
+          case 'adjustFinishedGoods': {
+            const sku = String(pl.sku || (pl.aroma ? (pl.aroma + '_' + (pl.ukuran || '30')) : '')).trim().toUpperCase().replace(/\s+/g, '_');
+            const qty = Number(pl.qty || pl.deltaQty || 0);
+            if (!sku || !qty) return null;
+            const r = await window.vsSbCallRpc_('adjust_fg_stock', {
+              p_sku: sku,
+              p_product_name: String(pl.aroma || pl.nama || sku),
+              p_variant: String(pl.tipe || pl.variant || 'PREMIUM'),
+              p_size_ml: String(pl.ukuran || pl.size_ml || '30'),
+              p_sticker_type: String(pl.stiker || pl.sticker_type || 'STD'),
+              p_delta_qty: (fn === 'adjustFinishedGoods' && pl.mode === 'OUT') ? -Math.abs(qty) : qty,
+              p_avg_hpp: Number(pl.hpp || pl.avg_hpp || 0),
+              p_actor: act
+            });
+            return { ok: true, message: 'Stok barang jadi tersimpan di Supabase (' + r.ms + ' ms).', rpc: r.data };
+          }
+
+          default:
+            return null;
+        }
+      }
+
+      window.runAction = function(btnId, idle, fn, payload, onOk) {
+        if (!sbReady()) return _origRunAction(btnId, idle, fn, payload, onOk);
+        if (typeof blockIfDemo_ === 'function' && blockIfDemo_()) return;
+
+        const mapped = new Set([
+          'submitBatchOpname', 'settleReceivable', 'settleReceivablesBatch',
+          'settlePayable', 'settlePayablesBatch', 'deleteOrder',
+          'deletePurchaseRow', 'deletePurchaseRowsBatch', 'recordPayroll',
+          'recordTaxPayment', 'payBagiHasil', 'recordCadanganBarangRusak',
+          'completeFgRequest', 'deleteFgRequest', 'setOrdersShippedBatch',
+          'completeProductionBatch', 'addFinishedGoodsStock', 'adjustFinishedGoods'
+        ]);
+        if (!mapped.has(fn)) {
+          return _origRunAction(btnId, idle, fn, payload, onOk);
+        }
+
+        const btn = btnId ? document.getElementById(btnId) : (typeof _vsLastBtn !== 'undefined' ? _vsLastBtn : null);
+        if (typeof _vsLastBtn !== 'undefined') _vsLastBtn = null;
+        const lockedBtn = (typeof vsStartLoader === 'function') ? vsStartLoader(btn, 'Memproses...') : null;
+
+        trySupabaseAction(fn, payload).then(res => {
+          if (res === null) {
+            if (lockedBtn && typeof vsStopLoader === 'function') vsStopLoader(lockedBtn, idle);
+            return _origRunAction(btnId, idle, fn, payload, onOk);
+          }
+          if (lockedBtn && typeof vsStopLoader === 'function') vsStopLoader(lockedBtn, idle);
+          if (res && res.message && typeof showToast === 'function') showToast(res.message, false);
+          if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+          if (typeof onOk === 'function') onOk(res);
+        }).catch(err => {
+          if (lockedBtn && typeof vsStopLoader === 'function') vsStopLoader(lockedBtn, idle);
+          if (typeof showToast === 'function') showToast('Gagal Supabase (' + fn + '): ' + ((err && err.message) || err), true);
+        });
+      };
+    })();
+  </script>
 </body>
 </html>
