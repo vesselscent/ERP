@@ -17860,9 +17860,30 @@
                           s.sisa = qty;
                           s.avgCost = avg;
                           s.harga = avg;
+                          s.nilaiSisa = Math.round(qty * avg);
+                          s.nilaiAkhir = Math.round(qty * avg);
                           s.status = qty < 0 ? 'KURANG' : (qty === 0 ? 'KOSONG' : 'AMAN');
                         }
                       });
+                      // Recompute stock KPI cards & Stok Kritis (alertList) from live stock
+                      const cnt = { AMAN: 0, MENIPIS: 0, KOSONG: 0, KURANG: 0 };
+                      const alerts = [];
+                      APP_DATA.allStock.forEach(s => {
+                        const st = String(s.status || 'AMAN').toUpperCase();
+                        if (cnt[st] !== undefined) cnt[st]++;
+                        if (st !== 'AMAN') alerts.push(s);
+                      });
+                      APP_DATA.alertList = alerts;
+                      const badges = document.querySelectorAll('#stockSummaryCards > div, #stockCards > div');
+                      if (badges.length >= 4) {
+                        const vals = [cnt.AMAN, cnt.MENIPIS, cnt.KOSONG, cnt.KURANG];
+                        badges.forEach((b, i) => {
+                          const p = b.querySelector('p:last-child, .text-2xl, .font-bold:last-child');
+                          if (p && vals[i] !== undefined) p.textContent = String(vals[i]);
+                        });
+                      }
+                      if (typeof renderAlertList === 'function') try { renderAlertList(); } catch (_) {}
+                      if (typeof renderStockAlerts === 'function') try { renderStockAlerts(); } catch (_) {}
                     }
                     const _adjSel = document.getElementById('adjItem');
                     if (_adjSel) {
@@ -17877,7 +17898,7 @@
               } catch (_) {}
               showToast('Penyesuaian stok tersimpan ke Supabase (' + items.length + ' item).', false);
               if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
-              if (typeof loadInvAdjList === 'function') try { loadInvAdjList(); } catch (_) {}
+              if (typeof loadInvAdjList === 'function') try { loadInvAdjList(true); } catch (_) {}
               return;
             } catch (err) {
               showToast('Gagal simpan stok ke Supabase: ' + (err.message || err), true);
