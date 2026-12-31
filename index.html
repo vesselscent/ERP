@@ -4680,6 +4680,7 @@
           : 'inv-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border text-slate-600') + extra;
       });
       if (tab === 'critical') {
+        if (typeof renderCriticalStockAlert === 'function') renderCriticalStockAlert();
         const box = document.getElementById('criticalStockBox');
         const emp = document.getElementById('criticalStockEmpty');
         const hasCrit = box && !box.classList.contains('hidden');
@@ -13757,10 +13758,13 @@
         }
       });
       CRIT_STOCK_LIST.sort((a, b) => a.stok - b.stok);
+      const _empEl = document.getElementById('criticalStockEmpty');
       if (!CRIT_STOCK_LIST.length) {
         box.classList.add('hidden');
+        if (_empEl) _empEl.classList.remove('hidden');
         return;
       }
+      if (_empEl) _empEl.classList.add('hidden');
       box.classList.remove('hidden');
       if (cnt) cnt.textContent = String(CRIT_STOCK_LIST.length);
       wrap.innerHTML = CRIT_STOCK_LIST.slice(0, 40).map(it => {
@@ -17882,8 +17886,7 @@
                           if (p && vals[i] !== undefined) p.textContent = String(vals[i]);
                         });
                       }
-                      if (typeof renderAlertList === 'function') try { renderAlertList(); } catch (_) {}
-                      if (typeof renderStockAlerts === 'function') try { renderStockAlerts(); } catch (_) {}
+                      if (typeof renderCriticalStockAlert === 'function') try { renderCriticalStockAlert(); } catch (_) {}
                     }
                     const _adjSel = document.getElementById('adjItem');
                     if (_adjSel) {
