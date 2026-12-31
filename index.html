@@ -17840,6 +17840,24 @@
                 p_gl_lines: gl,
                 p_actor: cfg.email
               });
+              if (typeof APP_DATA !== 'undefined' && APP_DATA) {
+                if (!Array.isArray(APP_DATA.allPurchases)) APP_DATA.allPurchases = [];
+                const _iso = dateVal || new Date().toISOString().slice(0, 10);
+                const _dp = _iso.split('-');
+                const _dt = (_dp.length === 3) ? (_dp[2] + '/' + _dp[1] + '/' + _dp[0]) : _iso;
+                APP_DATA.allPurchases.unshift({
+                  rowIndex: 0,
+                  date: _dt,
+                  inv: String((r.data && r.data.purchase_no) || inv || ''),
+                  supplier: supplier,
+                  metode: metode,
+                  deskripsi: item,
+                  kategori: kat,
+                  qty: qty,
+                  total: total
+                });
+                if (typeof renderPurListTable === 'function') renderPurListTable();
+              }
               showToast('Pembelian tersimpan ke Supabase • ' + r.data.purchase_no + ' (' + r.ms + ' ms).', false);
               if (document.getElementById('purItem')) document.getElementById('purItem').value = '';
               if (document.getElementById('purQty')) document.getElementById('purQty').value = '';
@@ -18745,18 +18763,56 @@
         window.renderData = function(d) {
           const res = _origRenderData.apply(this, arguments);
           try { window.vsMergeSbOrdersIntoAppData_(); } catch (_) {}
+          try { if (typeof window.vsMergeSbPurchasesIntoAppData_ === 'function') window.vsMergeSbPurchasesIntoAppData_(); } catch (_) {}
           return res;
         };
       }
+      function _sbPurToApp_(p) {
+        const iso = String(p.purchase_date || '').slice(0, 10);
+        const dp = iso.split('-');
+        const dtDisp = (dp.length === 3) ? (dp[2] + '/' + dp[1] + '/' + dp[0]) : iso;
+        return {
+          rowIndex: 0,
+          date: dtDisp,
+          inv: String(p.purchase_no || '').trim(),
+          supplier: String(p.supplier_name || ''),
+          metode: String(p.payment_method || ''),
+          deskripsi: String(p.notes || p.supplier_name || p.purchase_no || ''),
+          kategori: 'SUPABASE',
+          qty: '-',
+          total: Number(p.total_amount || 0)
+        };
+      }
+      window.vsMergeSbPurchasesIntoAppData_ = function() {
+        const sbPurs = Array.isArray(window._SB_PURCHASES_CACHE_) ? window._SB_PURCHASES_CACHE_ : [];
+        if (!sbPurs.length || typeof APP_DATA === 'undefined' || !APP_DATA) return;
+        if (!Array.isArray(APP_DATA.allPurchases)) {
+          APP_DATA.allPurchases = Array.isArray(APP_DATA.recentPurchases) ? APP_DATA.recentPurchases.slice() : [];
+        }
+        const have = new Set(APP_DATA.allPurchases.map(x => String((x && x.inv) || '').trim().toUpperCase()).filter(Boolean));
+        let added = 0;
+        sbPurs.forEach(raw => {
+          const st = String(raw.status || '').toUpperCase();
+          if (st === 'VOID') return;
+          const mapped = _sbPurToApp_(raw);
+          const key = mapped.inv.toUpperCase();
+          if (!key || have.has(key)) return;
+          APP_DATA.allPurchases.unshift(mapped);
+          have.add(key);
+          added++;
+        });
+        if (added > 0 && typeof renderPurListTable === 'function') renderPurListTable();
+      };
       window.vsHydrateFastFromSupabase_ = async function() {
         const cfg = sbCfg();
         if (!cfg.ready) return;
         const headers = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
         const period = activePeriod();
         try {
-          const [invRes, ordRes] = await Promise.all([
+          const [invRes, ordRes, purRes] = await Promise.all([
             fetch(cfg.url + '/rest/v1/inventory_items?select=sku,item_name,category,unit,stock_qty,avg_cost&is_active=eq.true&order=item_name.asc', { headers }),
-            fetch(cfg.url + '/rest/v1/orders?select=order_no,order_date,mitra_asal,mitra_tujuan,customer_name,product_name,variant,size_ml,qty,unit_price,discount,shipping_cost,total_amount,hpp_total,status,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers })
+            fetch(cfg.url + '/rest/v1/orders?select=order_no,order_date,mitra_asal,mitra_tujuan,customer_name,product_name,variant,size_ml,qty,unit_price,discount,shipping_cost,total_amount,hpp_total,status,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers }),
+            fetch(cfg.url + '/rest/v1/purchases?select=purchase_no,purchase_date,supplier_name,payment_method,subtotal,discount,shipping_cost,total_amount,notes,status&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers })
           ]);
           if (invRes.ok) {
             const inv = await invRes.json();
@@ -18813,6 +18869,13 @@
                 });
               }
               if (typeof window.vsMergeSbOrdersIntoAppData_ === 'function') window.vsMergeSbOrdersIntoAppData_();
+            }
+          }
+          if (purRes && purRes.ok) {
+            const purs = await purRes.json();
+            if (Array.isArray(purs) && purs.length) {
+              window._SB_PURCHASES_CACHE_ = purs;
+              if (typeof window.vsMergeSbPurchasesIntoAppData_ === 'function') window.vsMergeSbPurchasesIntoAppData_();
             }
           }
           // Sembunyikan spinner "Memuat data..." segera setelah dropdown terisi dari Supabase
