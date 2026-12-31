@@ -17680,11 +17680,10 @@
                 postedNos.push(r.data.order_no);
 
                 if (typeof APP_DATA !== 'undefined' && APP_DATA) {
-                  if (!Array.isArray(APP_DATA.orders)) APP_DATA.orders = [];
                   const _dtIso = dateVal || new Date().toISOString().slice(0, 10);
                   const _dp = _dtIso.split('-');
                   const _dtDisp = (_dp.length === 3) ? (_dp[2] + '/' + _dp[1] + '/' + _dp[0]) : _dtIso;
-                  APP_DATA.orders.push({
+                  const _newObj = {
                     no: Number(_newOrderNo) || 0,
                     date: _dtDisp,
                     penjual: penjual,
@@ -17703,15 +17702,21 @@
                     catatan: catatan,
                     status: 'ANTRIAN',
                     shipped: false
+                  };
+                  ['allOrders', 'recentOrders', 'orders'].forEach(k => {
+                    if (!Array.isArray(APP_DATA[k])) APP_DATA[k] = [];
+                    if (!APP_DATA[k].some(x => Number(x.no || 0) === _newObj.no)) {
+                      APP_DATA[k].unshift(_newObj);
+                    }
                   });
                 }
               }
 
-              if (typeof renderOrdersTable === 'function') renderOrdersTable();
+              if (typeof renderSalesListTable === 'function') renderSalesListTable();
               if (typeof renderProdListTable === 'function') renderProdListTable();
               if (typeof updateGasSubmenuBadges_ === 'function') updateGasSubmenuBadges_();
-              if (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.orders)) {
-                const _maxNo = APP_DATA.orders.reduce((mx, o) => Math.max(mx, Number(o.no || 0)), 0);
+              if (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.allOrders)) {
+                const _maxNo = APP_DATA.allOrders.reduce((mx, o) => Math.max(mx, Number(o.no || 0)), 0);
                 const _nb = document.getElementById('nextOrderBadge');
                 if (_nb && _maxNo > 0) _nb.textContent = '#' + (_maxNo + 1);
               }
@@ -18735,24 +18740,30 @@
       window.vsMergeSbOrdersIntoAppData_ = function() {
         const sbOrds = Array.isArray(window._SB_ORDERS_CACHE_) ? window._SB_ORDERS_CACHE_ : [];
         if (!sbOrds.length || typeof APP_DATA === 'undefined' || !APP_DATA) return;
-        if (!Array.isArray(APP_DATA.orders)) APP_DATA.orders = [];
-        const have = new Set(APP_DATA.orders.map(x => Number(x.no || 0)));
         let added = 0;
+        const primary = Array.isArray(APP_DATA.allOrders) ? APP_DATA.allOrders : (Array.isArray(APP_DATA.recentOrders) ? APP_DATA.recentOrders : []);
+        const have = new Set(primary.map(x => Number(x.no || 0)));
+        const toAdd = [];
         sbOrds.forEach(raw => {
           const mapped = _sbOrdToApp_(raw);
           if (!mapped.no || String(raw.status || '').toUpperCase() === 'VOID') return;
           if (!have.has(mapped.no)) {
-            APP_DATA.orders.push(mapped);
+            toAdd.push(mapped);
             have.add(mapped.no);
             added++;
           }
         });
         if (added > 0) {
-          APP_DATA.orders.sort((a, b) => Number(a.no || 0) - Number(b.no || 0));
-          if (typeof renderOrdersTable === 'function') renderOrdersTable();
+          ['allOrders', 'recentOrders', 'orders'].forEach(k => {
+            if (!Array.isArray(APP_DATA[k])) APP_DATA[k] = (k === 'allOrders' ? primary.slice() : []);
+            const setK = new Set(APP_DATA[k].map(x => Number(x.no || 0)));
+            toAdd.forEach(o => { if (!setK.has(o.no)) APP_DATA[k].push(o); });
+            APP_DATA[k].sort((a, b) => Number(b.no || 0) - Number(a.no || 0));
+          });
+          if (typeof renderSalesListTable === 'function') renderSalesListTable();
           if (typeof renderProdListTable === 'function') renderProdListTable();
           if (typeof updateGasSubmenuBadges_ === 'function') updateGasSubmenuBadges_();
-          const mx = APP_DATA.orders.reduce((m, x) => Math.max(m, Number(x.no || 0)), 0);
+          const mx = APP_DATA.allOrders.reduce((m, x) => Math.max(m, Number(x.no || 0)), 0);
           const nb = document.getElementById('nextOrderBadge');
           if (nb && mx > 0) nb.textContent = '#' + (mx + 1);
         }
