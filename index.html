@@ -10599,6 +10599,50 @@
       const lockedBtn = vsStartLoader(btn, 'Menyimpan 1/' + jobs.length + '...');
       let idx = 0;
       let lastRes = null;
+      const _fgSbOn = Boolean((localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_) && (sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1')) && typeof window.vsSbCallRpc_ === 'function');
+      if (_fgSbOn) {
+        (async () => {
+          try {
+            const _act = sessionStorage.getItem('vs_sb_email_v1') || localStorage.getItem('vs_sb_email_v1') || 'web-user';
+            for (let i = 0; i < queue.length; i++) {
+              if (btn) btn.textContent = 'Menyimpan ' + (i + 1) + '/' + queue.length + '...';
+              const pl = queue[i];
+              const sku = String(pl.sku || (pl.aroma ? (pl.aroma + '_' + (pl.ukuran || '30')) : '')).trim().toUpperCase().replace(/\s+/g, '_');
+              const qty = Number(pl.qty || pl.deltaQty || 0);
+              if (!sku || !qty) continue;
+              await window.vsSbCallRpc_('adjust_fg_stock', {
+                p_sku: sku,
+                p_product_name: String(pl.aroma || pl.nama || sku),
+                p_variant: String(pl.tipe || pl.variant || 'PREMIUM'),
+                p_size_ml: String(pl.ukuran || pl.size_ml || '30'),
+                p_sticker_type: String(pl.stiker || pl.sticker_type || 'STD'),
+                p_delta_qty: qty,
+                p_avg_hpp: Number(pl.hpp || pl.avg_hpp || 0),
+                p_actor: _act
+              });
+            }
+            const _fc = (typeof window.vsResolveSbConfig_ === 'function') ? window.vsResolveSbConfig_() : { url: '', key: localStorage.getItem('vs_sb_pub_v1') || '' };
+            const _ft = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
+            const _fr = await fetch(_fc.url + '/rest/v1/finished_goods_stock?select=sku,product_name,variant,size_ml,sticker_type,saldo,avg_hpp&order=product_name.asc', {
+              headers: { 'apikey': _fc.key, 'Authorization': 'Bearer ' + _ft }
+            });
+            if (_fr.ok) {
+              window._SB_FG_CACHE_ = await _fr.json();
+              if (typeof window.vsReapplySbSecondaryIntoAppData_ === 'function') window.vsReapplySbSecondaryIntoAppData_();
+            }
+            if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+            FG_DRAFT_ITEMS = [];
+            renderFgDraftList();
+            document.getElementById('fgAddModal').classList.add('hidden');
+            renderFinishedGoods();
+            showToast('Berhasil menyimpan ' + queue.length + ' item stok jadi ke Supabase!', false);
+          } catch (err) {
+            if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+            showToast('Gagal simpan stok jadi: ' + ((err && err.message) || err), true);
+          }
+        })();
+        return;
+      }
       const next = () => {
         if (idx >= jobs.length) {
           vsStopLoader(lockedBtn, 'Simpan & Jurnal GL');
@@ -19344,6 +19388,7 @@
             if (typeof renderFgRequests === 'function') try { renderFgRequests(); } catch (_) {}
             if (typeof renderFgStock === 'function') try { renderFgStock(); } catch (_) {}
             if (typeof renderFgTable === 'function') try { renderFgTable(); } catch (_) {}
+            if (typeof renderFinishedGoods === 'function') try { renderFinishedGoods(); } catch (_) {}
           }
           // 3. Kebijakan Bagi Hasil & Sinkronisasi Tax Recap dari Supabase
           if (Array.isArray(window._SB_BGH_POLICIES_) && window._SB_BGH_POLICIES_.length && window.APP_DATA.paySchedule) {
@@ -20779,6 +20824,20 @@
               p_avg_hpp: Number(pl.hpp || pl.avg_hpp || 0),
               p_actor: act
             });
+            try {
+              const _fc = (typeof window.vsResolveSbConfig_ === 'function') ? window.vsResolveSbConfig_() : { url: '', key: localStorage.getItem('vs_sb_pub_v1') || '' };
+              const _ft = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
+              if (_fc.url && _fc.key && _ft) {
+                const _fr = await fetch(_fc.url + '/rest/v1/finished_goods_stock?select=sku,product_name,variant,size_ml,sticker_type,saldo,avg_hpp&order=product_name.asc', {
+                  headers: { 'apikey': _fc.key, 'Authorization': 'Bearer ' + _ft }
+                });
+                if (_fr.ok) {
+                  window._SB_FG_CACHE_ = await _fr.json();
+                  if (typeof window.vsReapplySbSecondaryIntoAppData_ === 'function') window.vsReapplySbSecondaryIntoAppData_();
+                  if (typeof renderFinishedGoods === 'function') renderFinishedGoods();
+                }
+              }
+            } catch (_) {}
             return { ok: true, message: 'Stok barang jadi tersimpan di Supabase (' + r.ms + ' ms).', rpc: r.data };
           }
 
