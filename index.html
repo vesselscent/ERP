@@ -20853,6 +20853,16 @@
               const sMap = window.APP_DATA.sellerStats || {};
               const sellerOmzet = {};
               Object.keys(sMap).forEach(sn => { sellerOmzet[sn] = Number(sMap[sn].omzet || 0); });
+              const _liveOmz = Number(k.penjualan || 0);
+              const _liveLb = Number(k.labaBersih || 0);
+              const _liveNetShare = Math.max(0, _liveLb - Math.round(_liveOmz * 0.05) - Math.round(_liveOmz * 0.10));
+              const _totSellerOmz = Object.values(sellerOmzet).reduce((a, b) => a + Number(b || 0), 0) || _liveOmz;
+              const sellerBagiHasil = {};
+              Object.keys(sellerOmzet).forEach(sn => {
+                sellerBagiHasil[sn] = _totSellerOmz > 0 ? Math.round(_liveNetShare * (Number(sellerOmzet[sn] || 0) / _totSellerOmz)) : 0;
+              });
+              const _novKey = Object.keys(sellerOmzet).find(x => /NOVI/i.test(x));
+              const _maulKey = Object.keys(sellerOmzet).find(x => /MAUL/i.test(x));
               const liveRow = {
                 periodCode: period,
                 periode: _pLabel(period),
@@ -20872,10 +20882,11 @@
                 modal: 0,
                 labaDitahan: 0,
                 sellerOmzet: sellerOmzet,
-                noviOmzet: Number((Object.keys(sellerOmzet).find(x => /NOVI/i.test(x)) ? sellerOmzet[Object.keys(sellerOmzet).find(x => /NOVI/i.test(x))] : 0)),
-                maulidyaOmzet: Number((Object.keys(sellerOmzet).find(x => /MAUL/i.test(x)) ? sellerOmzet[Object.keys(sellerOmzet).find(x => /MAUL/i.test(x))] : 0)),
-                noviBagiHasil: 0,
-                maulidyaBagiHasil: 0,
+                sellerBagiHasil: sellerBagiHasil,
+                noviOmzet: Number(_novKey ? sellerOmzet[_novKey] : 0),
+                maulidyaOmzet: Number(_maulKey ? sellerOmzet[_maulKey] : 0),
+                noviBagiHasil: Number(_novKey ? sellerBagiHasil[_novKey] : 0),
+                maulidyaBagiHasil: Number(_maulKey ? sellerBagiHasil[_maulKey] : 0),
                 isLive: true
               };
               const liveIdx = mapped.findIndex(r => r.periodCode === period);
