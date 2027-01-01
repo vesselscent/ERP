@@ -21462,16 +21462,17 @@
           }
 
           case 'payBagiHasil': {
+            const srcPeriode = pl.periode || p;
             const r = await window.vsSbCallRpc_('pay_bagi_hasil_entry', {
-              p_period_code: pl.periode || p,
-              p_date: pl.date || new Date().toISOString().slice(0, 10),
+              p_period_code: p,
+              p_date: pl.date || (typeof todayISO === 'function' ? todayISO() : new Date().toISOString().slice(0, 10)),
               p_mitra: String(pl.penerima || ''),
               p_amount: Number(pl.nominal || 0),
               p_cash_account: mapCashAccount(pl.sumberAkun),
-              p_desc: 'Bagi Hasil ' + (pl.periode || p) + ' - ' + (pl.penerima || ''),
+              p_desc: 'Bagi Hasil ' + srcPeriode + ' - ' + (pl.penerima || ''),
               p_actor: act
             });
-            return { ok: true, message: 'Bagi hasil ' + (pl.penerima || '') + ' tercatat di Supabase (' + r.ms + ' ms).', rpc: r.data };
+            return { ok: true, message: 'Bagi hasil ' + srcPeriode + ' (' + (pl.penerima || '') + ') dijurnal di periode ' + p + ' (' + r.ms + ' ms).', rpc: r.data };
           }
 
           case 'recordCadanganBarangRusak': {
