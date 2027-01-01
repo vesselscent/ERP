@@ -18879,7 +18879,15 @@
             const match = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.stockItems))
               ? APP_DATA.stockItems.find(s => s.nama === item || s.kode === item)
               : null;
-            const sku = match ? match.kode : item.toUpperCase().replace(/[^A-Z0-9]+/g, '-').slice(0, 24);
+            const sku = match ? match.kode : (() => {
+              const _pool = (Array.isArray(window._SB_INV_CACHE_) && window._SB_INV_CACHE_.length) ? window._SB_INV_CACHE_ : ((typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.stockItems)) ? APP_DATA.stockItems : []);
+              let _mx = 10000;
+              _pool.forEach(s => {
+                const _k = String(s.sku || s.kode || '').trim();
+                if (/^\d+$/.test(_k)) { const _n = parseInt(_k, 10); if (_n > _mx) _mx = _n; }
+              });
+              return String(_mx + 1);
+            })();
             const creditAcc = /spaylater/i.test(metode) ? '212010' : /kredivo/i.test(metode) ? '212009' : /seabank/i.test(metode) ? '112001' : /shopeepay/i.test(metode) ? '112010' : '212011';
             const gl = [
               { account_code: '110000', debit: nilai, credit: 0, description: item + ' - ' + qty },
@@ -22238,6 +22246,12 @@
             const _invPool = (Array.isArray(window._SB_INV_CACHE_) && window._SB_INV_CACHE_.length)
               ? window._SB_INV_CACHE_
               : ((typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.stockItems)) ? APP_DATA.stockItems : []);
+            let _nextNumSku = 10000;
+            _invPool.forEach(s => {
+              const _k = String(s.sku || s.kode || '').trim();
+              if (/^\d+$/.test(_k)) { const _n = parseInt(_k, 10); if (_n > _nextNumSku) _nextNumSku = _n; }
+            });
+            const _usedSkus = new Set(_invPool.map(s => String(s.sku || s.kode || '').trim().toUpperCase()));
             const pItems = validItems.map(it => {
               const nm = String(it.deskripsi || '').trim();
               const nmUp = nm.toUpperCase();
@@ -22245,7 +22259,12 @@
               const qty = Number(it.qty || 0);
               const nilai = Number(it.nilai || 0);
               const match = _invPool.find(s => String(s.item_name || s.nama || '').trim().toUpperCase() === nmUp || String(s.sku || s.kode || '').trim().toUpperCase() === nmUp);
-              const sku = match ? String(match.sku || match.kode || '').trim() : nmUp.replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24);
+              let sku = match ? String(match.sku || match.kode || '').trim() : '';
+              if (!sku) {
+                do { _nextNumSku++; } while (_usedSkus.has(String(_nextNumSku)));
+                sku = String(_nextNumSku);
+                _usedSkus.add(sku);
+              }
               const unit = match ? String(match.unit || 'pcs') : (/BIBIT|ABSOLUT|CAMPUR|ALKOHOL|SOLVENT/.test(kat) ? 'ml' : 'pcs');
               return {
                 sku: sku,
