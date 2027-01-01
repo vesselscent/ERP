@@ -7701,11 +7701,19 @@
       let savedDemo = false;
       try { const u = JSON.parse(sessionStorage.getItem('vs_erp_user') || 'null'); savedDemo = Boolean(u && u.isDemo); } catch (_) {}
       const fn = savedDemo ? 'getDemoBootstrapData' : 'getBootstrapData';
-      const _sbBootOn = !savedDemo && Boolean(localStorage.getItem('vs_sb_pub_v1') && localStorage.getItem('vs_sb_token_v1'));
-      if (!_sbBootOn) setInitialLoading_(true);
-      google.script.run
-        .withSuccessHandler(d => { setInitialLoading_(false); renderData(d); })
-        .withFailureHandler(err => { setInitialLoading_(false); showToast('Gagal memuat: ' + err.message, true); })[fn]();
+      const _sbBootOn = !savedDemo && Boolean((localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_) && (sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1')));
+      if (_sbBootOn) {
+        if (typeof window.vsHydrateFastFromSupabase_ === 'function') window.vsHydrateFastFromSupabase_();
+        return;
+      }
+      setInitialLoading_(true);
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler(d => { setInitialLoading_(false); renderData(d); })
+          .withFailureHandler(err => { setInitialLoading_(false); showToast('Gagal memuat: ' + err.message, true); })[fn]();
+      } else {
+        setInitialLoading_(false);
+      }
     })();
   
     // ===== MASTER DATA AKUN (COA) =====
@@ -13506,7 +13514,7 @@
           showToast('Selamat datang, ' + userObj.nama + ' (' + _rLbl + ')! Memuat data...', false);
           if (typeof setInitialLoading_ === 'function') setInitialLoading_(true);
         }
-        if (typeof google !== 'undefined' && google.script && google.script.run) {
+        if (!_sbLoginOn && typeof google !== 'undefined' && google.script && google.script.run) {
           google.script.run
             .withSuccessHandler(d => { if (typeof setInitialLoading_ === 'function') setInitialLoading_(false); if (d && typeof renderData === 'function') renderData(d); })
             .withFailureHandler(() => { if (typeof setInitialLoading_ === 'function') setInitialLoading_(false); })[userObj.isDemo ? 'getDemoBootstrapData' : 'getBootstrapData']();
@@ -19647,13 +19655,38 @@
             });
             if (ap.length || !Array.isArray(window.APP_DATA.hutangList)) {
               window.APP_DATA.hutangList = ap;
+              const totH = ap.reduce((s, x) => s + Number(x.total || 0), 0);
+              const ovItemsH = ap.filter(x => x.isOverdue30);
+              const ovH = ovItemsH.length;
+              const ovHTot = ovItemsH.reduce((s, x) => s + Number(x.total || 0), 0);
+              window.APP_DATA.hutangSummary = { count: ap.length, total: totH, overdueCount: ovH, overdueTotal: ovHTot };
+              const apB0 = { cnt: 0, amt: 0 }, apB1 = { cnt: 0, amt: 0 }, apB2 = { cnt: 0, amt: 0 }, apB3 = { cnt: 0, amt: 0 };
+              ap.forEach(x => {
+                const u = Number(x.umurHari || 0), t = Number(x.total || 0);
+                if (u <= 30) { apB0.cnt++; apB0.amt += t; }
+                else if (u <= 60) { apB1.cnt++; apB1.amt += t; }
+                else if (u <= 90) { apB2.cnt++; apB2.amt += t; }
+                else { apB3.cnt++; apB3.amt += t; }
+              });
+              if (!window.APP_DATA.aging) window.APP_DATA.aging = {};
+              window.APP_DATA.aging.hutang = [
+                { label: '0–30 Hari', cnt: apB0.cnt, amt: apB0.amt },
+                { label: '31–60 Hari', cnt: apB1.cnt, amt: apB1.amt },
+                { label: '61–90 Hari', cnt: apB2.cnt, amt: apB2.amt },
+                { label: '> 90 Hari', cnt: apB3.cnt, amt: apB3.amt }
+              ];
               const hSum = document.getElementById('hutangSummaryText');
               if (hSum && typeof fmtRp === 'function') {
-                const totH = ap.reduce((s, x) => s + x.total, 0);
-                const ovH = ap.filter(x => x.isOverdue30).length;
                 hSum.textContent = ap.length + ' invoice belum lunas • Total ' + fmtRp(totH) + (ovH > 0 ? ' (' + ovH + ' lewat 30 hari)' : '');
               }
+              const apBadge = document.getElementById('finApBadge');
+              if (apBadge) {
+                if (ap.length > 0) { apBadge.textContent = ap.length; apBadge.classList.remove('hidden'); }
+                else { apBadge.classList.add('hidden'); }
+              }
               if (typeof renderHutangTable === 'function') try { renderHutangTable(); } catch (_) {}
+              if (typeof renderAgingBoxes === 'function') try { renderAgingBoxes(); } catch (_) {}
+              if (typeof renderCashForecastBox === 'function') try { renderCashForecastBox(); } catch (_) {}
             }
           }
 
@@ -20379,6 +20412,48 @@
           if (fgrRes && fgrRes.ok) {
             const fgrRows = await fgrRes.json();
             if (Array.isArray(fgrRows)) window._SB_FGREQ_CACHE_ = fgrRows;
+          }
+          // Isi sisa key bootstrap langsung dari Supabase agar zero ketergantungan Google Sheets
+          if (window.APP_DATA) {
+            if (Array.isArray(window._SB_INV_CACHE_) && window._SB_INV_CACHE_.length) {
+              const _sc = { aman: 0, menipis: 0, kosong: 0, kurang: 0 };
+              const _bibs = [];
+              window._SB_INV_CACHE_.forEach(x => {
+                const q = Number(x.stock_qty || 0);
+                if (q < 0) _sc.kurang++;
+                else if (q === 0) _sc.kosong++;
+                else _sc.aman++;
+                if (String(x.category || '').toUpperCase() === 'BIBIT') {
+                  _bibs.push({ sku: String(x.sku || ''), nama: String(x.item_name || ''), stok: q, avg: Number(x.avg_cost || 0) });
+                }
+              });
+              window.APP_DATA.stockCounts = _sc;
+              window.APP_DATA.bibitList = _bibs;
+            }
+            if (Array.isArray(window._SB_ORDERS_CACHE_) && window._SB_ORDERS_CACHE_.length) {
+              let _mx = 0;
+              window._SB_ORDERS_CACHE_.forEach(o => {
+                const n = parseInt(String(o.order_no || '').replace(/[^0-9]/g, ''), 10);
+                if (isFinite(n) && n > _mx) _mx = n;
+              });
+              if (_mx > 0) window.APP_DATA.nextNo = _mx + 1;
+            }
+            if (Array.isArray(window._SB_ASSETS_CACHE_) && window._SB_ASSETS_CACHE_.length) {
+              let _amx = 12100;
+              window._SB_ASSETS_CACHE_.forEach(a => {
+                const n = parseInt(String(a.kode || '').replace(/[^0-9]/g, ''), 10);
+                if (isFinite(n) && n > _amx) _amx = n;
+              });
+              window.APP_DATA.nextAssetCode = _amx + 1;
+            }
+            if (Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length) {
+              window.APP_DATA.tbRows = window._SB_TB_CACHE_;
+              window.APP_DATA.lrRows = window._SB_TB_CACHE_.filter(r => ['PENDAPATAN','HPP','BEBAN','LAINNYA'].indexOf(String(r.category || '').toUpperCase()) !== -1);
+              window.APP_DATA.neracaRows = window._SB_TB_CACHE_.filter(r => ['ASET','KEWAJIBAN','EKUITAS'].indexOf(String(r.category || '').toUpperCase()) !== -1);
+              const _salesRow = window._SB_TB_CACHE_.find(r => String(r.account_code || '').trim() === '300000');
+              if (_salesRow) window.APP_DATA.ytdOmzet = Number(_salesRow.ending_balance || 0);
+            }
+            if (!Array.isArray(window.APP_DATA.recentGL)) window.APP_DATA.recentGL = [];
           }
           if (typeof window.vsReapplySbSecondaryIntoAppData_ === 'function') window.vsReapplySbSecondaryIntoAppData_();
           if (typeof window.vsReapplySbDeepSubmenus_ === 'function') window.vsReapplySbDeepSubmenus_();
