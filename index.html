@@ -10903,7 +10903,8 @@
       const tax = APP_DATA.taxRecap || {};
       const locked = APP_DATA.lockedPeriods || [];
       const auditCount = (APP_DATA.auditLog || []).length;
-      const asetAktif = (APP_DATA.assetList || []).filter(a => String(a.status || '').toUpperCase() === 'AKTIF').length;
+      const _astSrc = (Array.isArray(APP_DATA.assetList) && APP_DATA.assetList.length) ? APP_DATA.assetList : (Array.isArray(window._SB_ASSETS_CACHE_) ? window._SB_ASSETS_CACHE_ : []);
+      const asetAktif = _astSrc.filter(a => !a.is_disposed && !/^DIJUAL|^DIHAPUS|^NONAKTIF/i.test(String(a.status || ''))).length;
 
       el.innerHTML =
         '<div class="space-y-3">' +
@@ -19617,6 +19618,7 @@
               };
             });
             if (typeof renderAuditAndLockPanel === 'function') try { renderAuditAndLockPanel(); } catch (_) {}
+            if (typeof renderCaLKPanel === 'function') try { renderCaLKPanel(); } catch (_) {}
           }
           // 2. Stok Barang Jadi dari public.finished_goods_stock (termasuk summaryBySeller & hppUnit!)
           if (Array.isArray(window._SB_FG_CACHE_) && window._SB_FG_CACHE_.length) {
@@ -19680,6 +19682,7 @@
                 window.APP_DATA.taxRecap.totalOmzet = Number(window.APP_DATA.taxRecap.totalOmzet || 0) + diff;
                 window.APP_DATA.taxRecap.batasPkpPct = (window.APP_DATA.taxRecap.totalOmzet / 4800000000) * 100;
                 if (typeof renderTaxRecapPanel === 'function') try { renderTaxRecapPanel(); } catch (_) {}
+              if (typeof renderCaLKPanel === 'function') try { renderCaLKPanel(); } catch (_) {}
           if (typeof renderCashForecastBox === 'function') try { renderCashForecastBox(); } catch (_) {}
           const _fkTb = document.getElementById('finKasCards');
           if (_fkTb && typeof fmtRp === 'function') {
