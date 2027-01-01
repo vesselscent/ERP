@@ -4132,16 +4132,81 @@
           </div>
         </div>
 
-        <div id="exp-panel-csv" class="exp-panel hidden no-print"><h3 class="text-sm font-bold text-slate-900 mb-2">Export Data (CSV / Excel)</h3><div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <button onclick="doExport('GL')" class="p-3 bg-white border hover:border-indigo-400 rounded-2xl text-left text-xs font-bold">&#128196; General Ledger</button>
-          <button onclick="doExport('NERACA')" class="p-3 bg-white border hover:border-indigo-400 rounded-2xl text-left text-xs font-bold">&#9878;&#65039; Neraca</button>
-          <button onclick="doExport('LR')" class="p-3 bg-white border hover:border-indigo-400 rounded-2xl text-left text-xs font-bold">&#128200; Laba Rugi</button>
-          <button onclick="doExport('TB')" class="p-3 bg-white border hover:border-indigo-400 rounded-2xl text-left text-xs font-bold">&#128203; Trial Balance</button>
-          <button onclick="doExport('ASSET')" class="p-3 bg-white border hover:border-indigo-400 rounded-2xl text-left text-xs font-bold">&#127970; Daftar Asset</button>
-          <button onclick="doExport('STOCK')" class="p-3 bg-white border hover:border-indigo-400 rounded-2xl text-left text-xs font-bold">&#129514; Movement Stok</button>
-          <button onclick="doExport('PURCHASES')" class="p-3 bg-white border hover:border-indigo-400 rounded-2xl text-left text-xs font-bold">&#128230; Rincian Pembelian</button>
-          <button onclick="doExport('SALES')" class="p-3 bg-white border hover:border-indigo-400 rounded-2xl text-left text-xs font-bold">&#128722; Rincian Penjualan</button>
-        </div></div>
+        <div id="exp-panel-csv" class="exp-panel hidden no-print space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-slate-900">Export CSV Laporan Per Menu (Live Supabase)</h3>
+              <p class="text-[11px] text-slate-500">Format UTF-8 BOM siap buka di Excel / Google Sheets sesuai periode aktif.</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">&#9889; Langsung dari Supabase</span>
+          </div>
+
+          <div class="bg-white rounded-2xl border p-3.5 space-y-2.5">
+            <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">1–4. Operasional &amp; Transaksi</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <button type="button" onclick="vsExportMenuCsv('SALES_STRUK')" class="p-3 bg-slate-50 hover:bg-indigo-50 border hover:border-indigo-400 rounded-xl text-left space-y-0.5">
+                <div class="text-xs font-bold text-slate-900">&#128722; 1. Penjualan (Daftar / Struk)</div>
+                <div class="text-[10px] text-slate-500">Item, qty, diskon, ongkir, total, HPP, status</div>
+              </button>
+              <button type="button" onclick="vsExportMenuCsv('PURCHASES_ALL')" class="p-3 bg-slate-50 hover:bg-indigo-50 border hover:border-indigo-400 rounded-xl text-left space-y-0.5">
+                <div class="text-xs font-bold text-slate-900">&#128230; 2. Pembelian (Otomatis &amp; Manual)</div>
+                <div class="text-[10px] text-slate-500">Invoice, sumber, supplier, metode, subtotal</div>
+              </button>
+              <button type="button" onclick="vsExportMenuCsv('PROD_OPNAME_ADJ')" class="p-3 bg-slate-50 hover:bg-indigo-50 border hover:border-indigo-400 rounded-xl text-left space-y-0.5">
+                <div class="text-xs font-bold text-slate-900">&#129514; 3. Produksi, Opname &amp; Adjust (+/-)</div>
+                <div class="text-[10px] text-slate-500">Movement stok, jenis aktivitas, qty &amp; nilai</div>
+              </button>
+              <button type="button" onclick="vsExportMenuCsv('FINANCE_ALL')" class="p-3 bg-slate-50 hover:bg-indigo-50 border hover:border-indigo-400 rounded-xl text-left space-y-0.5">
+                <div class="text-xs font-bold text-slate-900">&#128179; 4. Seluruh Transaksi Finance</div>
+                <div class="text-[10px] text-slate-500">Kas, bank, piutang, hutang, beban, payroll, BGH</div>
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border p-3.5 space-y-2.5">
+            <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">5–6. Akuntansi &amp; Perpajakan</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <button type="button" onclick="vsExportMenuCsv('PNL')" class="p-3 bg-slate-50 hover:bg-indigo-50 border hover:border-indigo-400 rounded-xl text-left space-y-0.5">
+                <div class="text-xs font-bold text-slate-900">&#128200; 5a. Laporan PnL (Laba Rugi)</div>
+                <div class="text-[10px] text-slate-500">Pendapatan, HPP, beban, laba bersih</div>
+              </button>
+              <button type="button" onclick="vsExportMenuCsv('GL_FULL')" class="p-3 bg-slate-50 hover:bg-indigo-50 border hover:border-indigo-400 rounded-xl text-left space-y-0.5">
+                <div class="text-xs font-bold text-slate-900">&#128196; 5b. Rekap Jurnal Umum (GL)</div>
+                <div class="text-[10px] text-slate-500">Semua baris jurnal debit/kredit lengkap</div>
+              </button>
+              <button type="button" onclick="vsExportMenuCsv('TB')" class="p-3 bg-slate-50 hover:bg-indigo-50 border hover:border-indigo-400 rounded-xl text-left space-y-0.5">
+                <div class="text-xs font-bold text-slate-900">&#128203; Neraca Saldo (Trial Balance)</div>
+                <div class="text-[10px] text-slate-500">Saldo awal, mutasi, saldo akhir</div>
+              </button>
+              <button type="button" onclick="vsExportMenuCsv('TAX')" class="p-3 bg-slate-50 hover:bg-indigo-50 border hover:border-indigo-400 rounded-xl text-left space-y-0.5">
+                <div class="text-xs font-bold text-slate-900">&#128202; 6. Laporan Perpajakan</div>
+                <div class="text-[10px] text-slate-500">Omzet bruto, PPh Final UMKM 0,5%</div>
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border p-3.5 space-y-2.5">
+            <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">7. Laporan Asset Tetap &amp; Penyusutan</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <button type="button" onclick="vsExportMenuCsv('ASSET_LIST')" class="p-3 bg-slate-50 hover:bg-indigo-50 border hover:border-indigo-400 rounded-xl text-left space-y-0.5">
+                <div class="text-xs font-bold text-slate-900">&#127970; 7a. Daftar Asset</div>
+                <div class="text-[10px] text-slate-500">Nilai perolehan, akumulasi, nilai buku</div>
+              </button>
+              <button type="button" onclick="vsExportMenuCsv('ASSET_PURCHASES')" class="p-3 bg-slate-50 hover:bg-indigo-50 border hover:border-indigo-400 rounded-xl text-left space-y-0.5">
+                <div class="text-xs font-bold text-slate-900">&#128722; 7b. Pembelian Asset</div>
+                <div class="text-[10px] text-slate-500">Otomatis (jurnal) &amp; manual (daftar)</div>
+              </button>
+              <button type="button" onclick="vsExportMenuCsv('ASSET_DEP')" class="p-3 bg-slate-50 hover:bg-indigo-50 border hover:border-indigo-400 rounded-xl text-left space-y-0.5">
+                <div class="text-xs font-bold text-slate-900">&#128201; 7c. Rincian Penyusutan</div>
+                <div class="text-[10px] text-slate-500">Jadwal/beban susut bulanan &amp; akumulasi</div>
+              </button>
+              <button type="button" onclick="vsExportMenuCsv('ASSET_DISPOSAL')" class="p-3 bg-slate-50 hover:bg-indigo-50 border hover:border-indigo-400 rounded-xl text-left space-y-0.5">
+                <div class="text-xs font-bold text-slate-900">&#128465; 7d. Rincian Disposal</div>
+                <div class="text-[10px] text-slate-500">Asset dijual / dihapus / nonaktif</div>
+              </button>
+            </div>
+          </div>
+        </div>
 
         <div id="exp-panel-aroma" class="exp-panel hidden print-menu bg-white rounded-2xl border p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
@@ -21003,5 +21068,327 @@
     }, 120);
   };
 </script>
+
+  <script>
+  (function() {
+    function _csvCell(v) {
+      if (v === null || v === undefined) return '';
+      const s = String(v);
+      return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+    function _downloadCsv(filename, headers, rows) {
+      const lines = [headers.map(_csvCell).join(',')];
+      rows.forEach(r => lines.push(r.map(_csvCell).join(',')));
+      const csv = '\uFEFF' + lines.join('\r\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    function _getSbCfg() {
+      const url = String((window.VS_SB_URL || localStorage.getItem('vs_sb_url') || 'https://vidmqwipgspjjbhciwdw.supabase.co')).replace(/\/+$/, '');
+      const key = String(localStorage.getItem('vs_sb_key') || (typeof VS_DEFAULT_SB_PUB_KEY_ !== 'undefined' ? VS_DEFAULT_SB_PUB_KEY_ : '') || 'sb_publishable_Cs9zv2KXGssWCzLG8sTqhQ_DSceTB5w');
+      const tok = String(sessionStorage.getItem('vs_sb_token') || localStorage.getItem('vs_sb_token') || '');
+      return { url, key, tok, ready: !!(url && key && tok) };
+    }
+    async function _fetchTableAll(table, query) {
+      const cfg = _getSbCfg();
+      if (!cfg.ready) return [];
+      const headers = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
+      if (typeof window.vsFetchAllSbRows_ === 'function') {
+        return await window.vsFetchAllSbRows_(cfg.url + '/rest/v1/' + table + '?' + query, headers);
+      }
+      const res = await fetch(cfg.url + '/rest/v1/' + table + '?' + query + '&limit=5000', { headers });
+      return res.ok ? await res.json() : [];
+    }
+    function _accMap() {
+      const m = {};
+      const list = (window.APP_DATA && Array.isArray(window.APP_DATA.akunList)) ? window.APP_DATA.akunList : [];
+      list.forEach(a => { m[String(a.kode || a.account_code || '').trim()] = String(a.nama || a.account_name || ''); });
+      const tb = Array.isArray(window._SB_TB_CACHE_) ? window._SB_TB_CACHE_ : [];
+      tb.forEach(a => { if (!m[String(a.account_code || '')]) m[String(a.account_code || '')] = String(a.account_name || ''); });
+      return m;
+    }
+
+    window.vsExportMenuCsv = async function(kind) {
+      const p = (typeof activePeriod === 'function' ? activePeriod() : 'DES-26') || 'DES-26';
+      const toast = (m, e) => (typeof showToast === 'function' ? showToast(m, e) : alert(m));
+      try {
+        toast('Menyiapkan CSV ' + kind + ' (' + p + ')...', false);
+        const acc = _accMap();
+
+        if (kind === 'SALES_STRUK' || kind === 'SALES') {
+          let ords = Array.isArray(window._SB_ORDERS_CACHE_) && window._SB_ORDERS_CACHE_.length
+            ? window._SB_ORDERS_CACHE_
+            : await _fetchTableAll('orders', 'select=*&period_code=eq.' + encodeURIComponent(p) + '&order=id.desc');
+          ords = (ords || []).filter(o => String(o.status || '').toUpperCase() !== 'VOID');
+          const hdr = ['No_Order', 'Tanggal', 'Periode', 'Mitra_Penjual', 'Pembeli', 'Aroma', 'Varian', 'Ukuran_ml', 'Qty', 'Harga_Satuan', 'Harga_Kotor', 'Diskon', 'Ongkir', 'Total', 'HPP_Total', 'Laba_Kotor', 'Status_Barang', 'Status_Pembayaran', 'Catatan'];
+          let tSub = 0, tDisc = 0, tOng = 0, tTot = 0, tHpp = 0, tQty = 0;
+          const rows = ords.map(o => {
+            const qty = Number(o.qty || 0);
+            const unit = Number(o.unit_price || 0);
+            const gross = Math.round(unit * qty);
+            const disc = Number(o.discount || 0);
+            const ong = Number(o.shipping_cost || 0);
+            const tot = Number(o.total_amount || 0);
+            const hpp = Number(o.hpp_total || 0);
+            const lk = tot - hpp;
+            const st = String(o.status || '');
+            const nt = String(o.notes || '');
+            const isUnpaid = /BELUM\s*BAYAR|PIUTANG|UNPAID/i.test(st + ' ' + nt);
+            const paySt = tot <= 0 ? 'BONUS' : (isUnpaid ? 'BELUM BAYAR' : 'LUNAS');
+            tQty += qty; tSub += gross; tDisc += disc; tOng += ong; tTot += tot; tHpp += hpp;
+            return [o.order_no, String(o.order_date || '').slice(0, 10), p, o.mitra_asal || o.mitra_tujuan || '', o.customer_name || '', o.product_name || '', o.variant || '', o.size_ml || '', qty, unit, gross, disc, ong, tot, hpp, lk, st, paySt, nt];
+          });
+          rows.push(['TOTAL', '', p, rows.length + ' order', '', '', '', '', tQty, '', tSub, tDisc, tOng, tTot, tHpp, tTot - tHpp, '', '', '']);
+          const fn = 'VesselScent_Penjualan_Struk_' + p + '.csv';
+          _downloadCsv(fn, hdr, rows);
+          return toast('Berhasil diunduh: ' + fn + ' (' + (rows.length - 1) + ' order)', false);
+        }
+
+        if (kind === 'PURCHASES_ALL' || kind === 'PURCHASES') {
+          let purs = Array.isArray(window._SB_PURCHASES_CACHE_) && window._SB_PURCHASES_CACHE_.length
+            ? window._SB_PURCHASES_CACHE_
+            : await _fetchTableAll('purchases', 'select=*&period_code=eq.' + encodeURIComponent(p) + '&order=id.desc');
+          purs = (purs || []).filter(x => String(x.status || '').toUpperCase() !== 'VOID');
+          const hdr = ['No_Invoice', 'Tanggal', 'Periode', 'Sumber', 'Supplier', 'Metode_Bayar', 'Subtotal', 'Diskon', 'Ongkir', 'Total', 'Status', 'Catatan'];
+          let tSub = 0, tDisc = 0, tOng = 0, tTot = 0;
+          const rows = purs.map(x => {
+            const nt = String(x.notes || '');
+            const isMan = /MANUAL|INPUT MANUAL/i.test(nt) || /^MAN/i.test(String(x.purchase_no || ''));
+            const sub = Number(x.subtotal || 0);
+            const disc = Number(x.discount || 0);
+            const ong = Number(x.shipping_cost || 0);
+            const tot = Number(x.total_amount || 0);
+            tSub += sub; tDisc += disc; tOng += ong; tTot += tot;
+            return [x.purchase_no || '', String(x.purchase_date || '').slice(0, 10), p, isMan ? 'MANUAL' : 'OTOMATIS', x.supplier_name || '', x.payment_method || '', sub, disc, ong, tot, x.status || '', nt];
+          });
+          rows.push(['TOTAL', '', p, rows.length + ' trx', '', '', tSub, tDisc, tOng, tTot, '', '']);
+          const fn = 'VesselScent_Pembelian_Otomatis_Manual_' + p + '.csv';
+          _downloadCsv(fn, hdr, rows);
+          return toast('Berhasil diunduh: ' + fn + ' (' + (rows.length - 1) + ' transaksi)', false);
+        }
+
+        if (kind === 'PROD_OPNAME_ADJ' || kind === 'STOCK') {
+          const mv = await _fetchTableAll('movement_stok', 'select=*&period_code=eq.' + encodeURIComponent(p) + '&order=move_date.desc,id.desc');
+          const invMap = {};
+          (Array.isArray(window._SB_INV_CACHE_) ? window._SB_INV_CACHE_ : []).forEach(i => {
+            invMap[String(i.sku || '').toUpperCase()] = String(i.item_name || i.sku || '');
+          });
+          const hdr = ['Tanggal', 'Periode', 'Jenis_Aktivitas', 'Move_Type', 'SKU', 'Nama_Item', 'Ref_No', 'Qty_Masuk', 'Qty_Keluar', 'Qty_Net', 'Harga_Unit', 'Nilai_Total', 'Keterangan'];
+          const rows = (mv || []).map(r => {
+            const mt = String(r.move_type || '').toUpperCase();
+            const q = Number(r.qty || 0);
+            const rf = String(r.ref_no || '');
+            const nt = String(r.notes || '');
+            const hay = (rf + ' ' + nt).toUpperCase();
+            let jenis = mt === 'IN' ? 'MASUK / PEMBELIAN' : (mt === 'OUT' ? 'KELUAR / PRODUKSI' : 'ADJUST');
+            if (/OPNAME|OPN/.test(hay)) jenis = 'OPNAME';
+            else if (/ADJ|ADJUST|KOREKSI/.test(hay) || mt === 'ADJ') jenis = q < 0 ? 'ADJUST (-)' : 'ADJUST (+)';
+            else if (/PROD|SLS|ORDER|FG/.test(hay)) jenis = 'PRODUKSI';
+            const qIn = (mt === 'IN' || (mt === 'ADJ' && q > 0)) ? Math.abs(q) : 0;
+            const qOut = (mt === 'OUT' || (mt === 'ADJ' && q < 0)) ? Math.abs(q) : 0;
+            const qNet = qIn - qOut;
+            return [String(r.move_date || '').slice(0, 10), p, jenis, mt, r.sku || '', invMap[String(r.sku || '').toUpperCase()] || r.sku || '', rf, qIn, qOut, qNet, Number(r.unit_cost || 0), Number(r.total_value || 0), nt];
+          });
+          const fn = 'VesselScent_Produksi_Opname_Adjust_' + p + '.csv';
+          _downloadCsv(fn, hdr, rows);
+          return toast('Berhasil diunduh: ' + fn + ' (' + rows.length + ' baris)', false);
+        }
+
+        if (kind === 'FINANCE_ALL') {
+          const gl = await _fetchTableAll('general_ledger', 'select=*&period_code=eq.' + encodeURIComponent(p) + '&order=entry_date.desc,id.desc');
+          const finRows = (gl || []).filter(r => {
+            const ac = String(r.account_code || '');
+            const md = String(r.source_module || '').toUpperCase();
+            return /^(112|212|5|6|7|8)/.test(ac) || /FINANCE|TERIMA|BAYAR|BEBAN|TRANSFER|PAYROLL|BAGI_HASIL|SETTLE|PIUTANG|HUTANG|MANUAL/.test(md);
+          });
+          const hdr = ['Tanggal', 'Periode', 'Ref_No', 'Sumber_Modul', 'Kode_Akun', 'Nama_Akun', 'Debit', 'Kredit', 'Keterangan'];
+          let tD = 0, tC = 0;
+          const rows = finRows.map(r => {
+            const d = Number(r.debit || 0), c = Number(r.credit || 0);
+            tD += d; tC += c;
+            return [String(r.entry_date || '').slice(0, 10), p, r.ref_no || '', r.source_module || '', r.account_code || '', acc[String(r.account_code || '')] || '', d, c, r.description || ''];
+          });
+          rows.push(['TOTAL', p, rows.length + ' baris', '', '', '', tD, tC, 'Selisih: ' + (tD - tC)]);
+          const fn = 'VesselScent_Transaksi_Finance_' + p + '.csv';
+          _downloadCsv(fn, hdr, rows);
+          return toast('Berhasil diunduh: ' + fn + ' (' + (rows.length - 1) + ' baris)', false);
+        }
+
+        if (kind === 'PNL' || kind === 'LR') {
+          const tb = Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length
+            ? window._SB_TB_CACHE_
+            : await _fetchTableAll('v_trial_balance', 'period_code=eq.' + encodeURIComponent(p) + '&order=account_code.asc');
+          const hdr = ['Kategori', 'Kode_Akun', 'Nama_Akun', 'Normal', 'Debit', 'Kredit', 'Mutasi_Periode'];
+          let pjl = 0, hpp = 0, bbn = 0, pl = 0, bl = 0;
+          const rows = [];
+          (tb || []).forEach(x => {
+            const cat = String(x.category || '').toUpperCase();
+            if (!['PENDAPATAN', 'HPP', 'BEBAN', 'LAINNYA'].includes(cat)) return;
+            const d = Number(x.total_debit || 0), c = Number(x.total_credit || 0);
+            const norm = String(x.normal_balance || 'D').toUpperCase();
+            const mut = norm === 'K' ? (c - d) : (d - c);
+            if (cat === 'PENDAPATAN') pjl += mut;
+            else if (cat === 'HPP') hpp += mut;
+            else if (cat === 'BEBAN') bbn += mut;
+            else if (cat === 'LAINNYA') { if (norm === 'K') pl += mut; else bl += mut; }
+            rows.push([cat, x.account_code, x.account_name, norm, d, c, mut]);
+          });
+          const lk = pjl - hpp;
+          const lb = lk - bbn + pl - bl;
+          rows.push(['RINGKASAN', '', 'TOTAL PENDAPATAN', '', '', '', pjl]);
+          rows.push(['RINGKASAN', '', 'TOTAL HPP', '', '', '', hpp]);
+          rows.push(['RINGKASAN', '', 'LABA KOTOR (' + (pjl > 0 ? ((lk / pjl) * 100).toFixed(1) : '0.0') + '%)', '', '', '', lk]);
+          rows.push(['RINGKASAN', '', 'TOTAL BEBAN OPERASIONAL', '', '', '', bbn]);
+          rows.push(['RINGKASAN', '', 'PENDAPATAN LAIN-LAIN', '', '', '', pl]);
+          rows.push(['RINGKASAN', '', 'BEBAN LAIN-LAIN', '', '', '', bl]);
+          rows.push(['RINGKASAN', '', 'LABA BERSIH', '', '', '', lb]);
+          const fn = 'VesselScent_PnL_LabaRugi_' + p + '.csv';
+          _downloadCsv(fn, hdr, rows);
+          return toast('Berhasil diunduh: ' + fn, false);
+        }
+
+        if (kind === 'GL_FULL' || kind === 'GL') {
+          const gl = await _fetchTableAll('general_ledger', 'select=*&period_code=eq.' + encodeURIComponent(p) + '&order=entry_date.asc,id.asc');
+          const hdr = ['Tanggal', 'Periode', 'Ref_No', 'Sumber_Modul', 'Source_Ref', 'Kode_Akun', 'Nama_Akun', 'Debit', 'Kredit', 'Keterangan'];
+          let tD = 0, tC = 0;
+          const rows = (gl || []).map(r => {
+            const d = Number(r.debit || 0), c = Number(r.credit || 0);
+            tD += d; tC += c;
+            return [String(r.entry_date || '').slice(0, 10), p, r.ref_no || '', r.source_module || '', r.source_ref || '', r.account_code || '', acc[String(r.account_code || '')] || '', d, c, r.description || ''];
+          });
+          rows.push(['TOTAL', p, rows.length + ' baris', '', '', '', '', tD, tC, 'Selisih: ' + (tD - tC)]);
+          const fn = 'VesselScent_Jurnal_Umum_GL_' + p + '.csv';
+          _downloadCsv(fn, hdr, rows);
+          return toast('Berhasil diunduh: ' + fn + ' (' + (rows.length - 1) + ' baris)', false);
+        }
+
+        if (kind === 'TB' || kind === 'NERACA') {
+          const tb = Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length
+            ? window._SB_TB_CACHE_
+            : await _fetchTableAll('v_trial_balance', 'period_code=eq.' + encodeURIComponent(p) + '&order=account_code.asc');
+          const hdr = ['Periode', 'Kode_Akun', 'Nama_Akun', 'Kategori', 'Normal', 'Saldo_Awal', 'Total_Debit', 'Total_Kredit', 'Saldo_Akhir'];
+          const list = kind === 'NERACA' ? (tb || []).filter(x => ['ASET', 'LIABILITAS', 'KEWAJIBAN', 'EKUITAS'].includes(String(x.category || '').toUpperCase())) : (tb || []);
+          const rows = list.map(x => [p, x.account_code, x.account_name, x.category, x.normal_balance, Number(x.saldo_awal || 0), Number(x.total_debit || 0), Number(x.total_credit || 0), Number(x.ending_balance || 0)]);
+          const fn = 'VesselScent_' + (kind === 'NERACA' ? 'Neraca' : 'Trial_Balance') + '_' + p + '.csv';
+          _downloadCsv(fn, hdr, rows);
+          return toast('Berhasil diunduh: ' + fn + ' (' + rows.length + ' akun)', false);
+        }
+
+        if (kind === 'TAX') {
+          const recap = window.APP_DATA && window.APP_DATA.taxRecap;
+          const hdr = ['Periode', 'Omzet_Bruto', 'Tarif_Persen', 'PPh_Final_Terutang', 'Status', 'Keterangan'];
+          let rows = [];
+          if (recap && Array.isArray(recap.rows) && recap.rows.length) {
+            rows = recap.rows.map(r => [r.periode || p, Number(r.omzet || r.omzetBruto || 0), Number(r.tarif || 0.5), Number(r.pph || r.pphFinal || 0), r.status || 'UMKM 0.5%', r.keterangan || r.note || '']);
+          } else {
+            const tb = Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length
+              ? window._SB_TB_CACHE_
+              : await _fetchTableAll('v_trial_balance', 'period_code=eq.' + encodeURIComponent(p) + '&order=account_code.asc');
+            const omzet = (tb || []).filter(x => String(x.category || '').toUpperCase() === 'PENDAPATAN')
+              .reduce((s, x) => s + (Number(x.total_credit || 0) - Number(x.total_debit || 0)), 0);
+            const pph = Math.round(omzet * 0.005);
+            rows.push([p, omzet, 0.5, pph, 'ESTIMASI LIVE', 'Dihitung 0.5% dari Total Pendapatan periode ' + p]);
+          }
+          const fn = 'VesselScent_Perpajakan_' + p + '.csv';
+          _downloadCsv(fn, hdr, rows);
+          return toast('Berhasil diunduh: ' + fn + ' (' + rows.length + ' baris)', false);
+        }
+
+        if (kind === 'ASSET_LIST' || kind === 'ASSET' || kind === 'ASSET_DEP' || kind === 'ASSET_DISPOSAL' || kind === 'ASSET_PURCHASES') {
+          const assets = Array.isArray(window._SB_ASSETS_CACHE_) && window._SB_ASSETS_CACHE_.length
+            ? window._SB_ASSETS_CACHE_
+            : await _fetchTableAll('assets', 'select=*&order=kode.asc');
+
+          if (kind === 'ASSET_LIST' || kind === 'ASSET') {
+            const hdr = ['Kode', 'Deskripsi', 'Kode_Akun', 'Nama_Akun', 'Supplier', 'No_Invoice', 'Qty', 'Perolehan', 'Masa_Bulan', 'Terpakai_Bulan', 'Susut_Per_Bulan', 'Akumulasi_Susut', 'Nilai_Buku', 'Status', 'Is_Disposed'];
+            const rows = (assets || []).map(a => {
+              const pr = Number(a.perolehan || 0), ms = Math.max(1, Number(a.masa || 1)), tp = Number(a.terpakai || 0);
+              const pb = pr / ms, ak = Math.min(pr, pb * tp), nb = Math.max(0, pr - ak);
+              return [a.kode, a.deskripsi, a.akun_code, a.nama_akun, a.supplier, a.no_invoice, Number(a.qty || 1), pr, ms, tp, Math.round(pb), Math.round(ak), Math.round(nb), a.status, a.is_disposed ? 'YA' : 'TIDAK'];
+            });
+            const fn = 'VesselScent_Daftar_Asset_' + p + '.csv';
+            _downloadCsv(fn, hdr, rows);
+            return toast('Berhasil diunduh: ' + fn + ' (' + rows.length + ' aset)', false);
+          }
+
+          if (kind === 'ASSET_DEP') {
+            const gl = await _fetchTableAll('general_ledger', 'select=*&period_code=eq.' + encodeURIComponent(p) + '&order=entry_date.asc,id.asc');
+            const depGl = (gl || []).filter(r => /SUSUT|PENYUSUT|DEPR|AKUM/i.test(String(r.description || '') + ' ' + String(acc[String(r.account_code || '')] || '') + ' ' + String(r.source_module || '')));
+            const hdr = ['Sumber', 'Tanggal_Periode', 'Kode_Ref', 'Deskripsi_Akun', 'Nilai_Perolehan', 'Masa_Bulan', 'Terpakai_Bulan', 'Beban_Susut_Bulan', 'Akumulasi_Susut', 'Nilai_Buku'];
+            const rows = [];
+            (assets || []).forEach(a => {
+              const pr = Number(a.perolehan || 0), ms = Math.max(1, Number(a.masa || 1)), tp = Number(a.terpakai || 0);
+              const pb = pr / ms, ak = Math.min(pr, pb * tp), nb = Math.max(0, pr - ak);
+              rows.push(['JADWAL_ASSET', p, a.kode, a.deskripsi, pr, ms, tp, Math.round(pb), Math.round(ak), Math.round(nb)]);
+            });
+            depGl.forEach(r => {
+              rows.push(['JURNAL_GL', String(r.entry_date || '').slice(0, 10), r.ref_no || r.account_code, r.description || acc[String(r.account_code || '')] || '', '', '', '', Number(r.debit || 0), Number(r.credit || 0), '']);
+            });
+            const fn = 'VesselScent_Penyusutan_Asset_' + p + '.csv';
+            _downloadCsv(fn, hdr, rows);
+            return toast('Berhasil diunduh: ' + fn + ' (' + rows.length + ' baris)', false);
+          }
+
+          if (kind === 'ASSET_DISPOSAL') {
+            const gl = await _fetchTableAll('general_ledger', 'select=*&period_code=eq.' + encodeURIComponent(p) + '&order=entry_date.asc,id.asc');
+            const dispGl = (gl || []).filter(r => /DISPOS|HAPUS\s*ASET|JUAL\s*ASET/i.test(String(r.description || '') + ' ' + String(r.ref_no || '')));
+            const hdr = ['Sumber', 'Kode_Ref', 'Tanggal_Disposal', 'Deskripsi', 'Nilai_Perolehan', 'Nilai_Disposal', 'Alasan_Keterangan', 'Status'];
+            const rows = [];
+            (assets || []).filter(a => a.is_disposed || /DISPOS|HAPUS|JUAL|NONAKTIF/i.test(String(a.status || ''))).forEach(a => {
+              rows.push(['ASSET_MASTER', a.kode, String(a.disposed_date || '').slice(0, 10), a.deskripsi, Number(a.perolehan || 0), Number(a.disposed_value || 0), a.disposed_reason || '', a.status]);
+            });
+            dispGl.forEach(r => {
+              rows.push(['JURNAL_GL', r.ref_no || '', String(r.entry_date || '').slice(0, 10), r.description || '', Number(r.debit || 0), Number(r.credit || 0), acc[String(r.account_code || '')] || '', 'JURNAL']);
+            });
+            const fn = 'VesselScent_Disposal_Asset_' + p + '.csv';
+            _downloadCsv(fn, hdr, rows);
+            return toast('Berhasil diunduh: ' + fn + ' (' + rows.length + ' baris)', false);
+          }
+
+          if (kind === 'ASSET_PURCHASES') {
+            const gl = await _fetchTableAll('general_ledger', 'select=*&period_code=eq.' + encodeURIComponent(p) + '&order=entry_date.asc,id.asc');
+            const astGl = (gl || []).filter(r => String(r.account_code || '').startsWith('120') || /ASSET|ASET/i.test(String(r.source_module || '') + ' ' + String(r.ref_no || '')));
+            const hdr = ['Sumber', 'Tanggal', 'Kode_Ref', 'No_Invoice', 'Supplier', 'Deskripsi', 'Debit_Nilai', 'Kredit', 'Keterangan'];
+            const rows = [];
+            (assets || []).forEach(a => {
+              const isMan = !String(a.no_invoice || '').trim() || /MANUAL/i.test(String(a.no_invoice || ''));
+              rows.push([isMan ? 'MANUAL (DAFTAR)' : 'OTOMATIS (INVOICE)', String(a.created_at || '').slice(0, 10), a.kode, a.no_invoice || '', a.supplier || '', a.deskripsi || '', Number(a.perolehan || 0), 0, a.nama_akun || '']);
+            });
+            astGl.forEach(r => {
+              const isMan = /MANUAL/i.test(String(r.source_module || '') + ' ' + String(r.description || ''));
+              rows.push([isMan ? 'MANUAL (JURNAL)' : 'OTOMATIS (JURNAL)', String(r.entry_date || '').slice(0, 10), r.ref_no || '', r.source_ref || '', '', acc[String(r.account_code || '')] || '', Number(r.debit || 0), Number(r.credit || 0), r.description || '']);
+            });
+            const fn = 'VesselScent_Pembelian_Asset_' + p + '.csv';
+            _downloadCsv(fn, hdr, rows);
+            return toast('Berhasil diunduh: ' + fn + ' (' + rows.length + ' baris)', false);
+          }
+        }
+
+        toast('Jenis export belum dikenal: ' + kind, true);
+      } catch (err) {
+        console.error('[vsExportMenuCsv]', err);
+        toast('Gagal export CSV: ' + (err && err.message ? err.message : err), true);
+      }
+    };
+
+    // Arahkan doExport() lama ke engine Supabase CSV baru
+    const _origDoExport = window.doExport;
+    window.doExport = function(key) {
+      const map = { GL: 'GL_FULL', NERACA: 'NERACA', LR: 'PNL', TB: 'TB', ASSET: 'ASSET_LIST', STOCK: 'PROD_OPNAME_ADJ', PURCHASES: 'PURCHASES_ALL', SALES: 'SALES_STRUK' };
+      if (map[key] && typeof window.vsExportMenuCsv === 'function') {
+        return window.vsExportMenuCsv(map[key]);
+      }
+      if (typeof _origDoExport === 'function') return _origDoExport(key);
+    };
+  })();
+  </script>
+
 </body>
 </html>
