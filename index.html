@@ -19810,8 +19810,39 @@
             }
           }
 
-          // 3. Sync hutangList dari _SB_PURCHASES_CACHE_ (hanya SPAYLATER / HUTANG / BELUM LUNAS)
+          // 3. Sync hutangList dari _SB_PURCHASES_CACHE_ + kurangi pelunasan SETTLEMENT_AP live dari general_ledger
           if (Array.isArray(window._SB_PURCHASES_CACHE_) && window._SB_PURCHASES_CACHE_.length) {
+            const _apPaidMap = {};
+            const _purByInv = {};
+            window._SB_PURCHASES_CACHE_.forEach(p => {
+              const k = String(p.purchase_no || '').trim().toUpperCase();
+              if (k) _purByInv[k] = p;
+            });
+            try {
+              const _apGlArr = Array.isArray(window._SB_AP_PAID_CACHE_) ? window._SB_AP_PAID_CACHE_ : [];
+              _apGlArr.forEach(g => {
+                let rem = Number(g.debit || 0);
+                if (!(rem > 0)) return;
+                const sr = String(g.source_ref || '').trim().toUpperCase();
+                if (sr.indexOf('AP-BATCH-') === 0) {
+                  const invs = sr.slice(9).split(',').map(x => x.trim()).filter(Boolean)
+                    .filter(x => !!_purByInv[x])
+                    .sort((a, b) => String(_purByInv[a].purchase_date || '').localeCompare(String(_purByInv[b].purchase_date || '')));
+                  for (let ii = 0; ii < invs.length && rem > 0; ii++) {
+                    const ik = invs[ii];
+                    const orig = Number(_purByInv[ik].total_amount || 0);
+                    const already = Number(_apPaidMap[ik] || 0);
+                    const need = Math.max(0, orig - already);
+                    if (need <= 0) continue;
+                    const take = Math.min(rem, need);
+                    _apPaidMap[ik] = already + take;
+                    rem -= take;
+                  }
+                } else if (sr) {
+                  _apPaidMap[sr] = Number(_apPaidMap[sr] || 0) + rem;
+                }
+              });
+            } catch (_) {}
             const ap = [];
             window._SB_PURCHASES_CACHE_.forEach(p => {
               const st = String(p.status || '').toUpperCase();
@@ -19819,16 +19850,23 @@
               const nt = String(p.notes || '').toUpperCase();
               if (/VOID|LUNAS|PAID/.test(st) || /LUNAS|PAID/.test(mt)) return;
               if (!/SPAY|HUTANG|KREDIV|KREDIT|BELUM|PAYLATER/.test(mt + ' ' + st + ' ' + nt)) return;
+              const invStr = String(p.purchase_no || '').trim();
+              const totalAsli = Number(p.total_amount || 0);
+              const terbayar = Math.min(totalAsli, Math.round(Number(_apPaidMap[invStr.toUpperCase()] || 0)));
+              const sisa = Math.max(0, Math.round(totalAsli - terbayar));
+              if (sisa <= 0 && totalAsli > 0) return;
               const umur = dayDiff(p.purchase_date);
               const iso = String(p.purchase_date || '').slice(0, 10);
               const dp = iso.split('-');
               ap.push({
-                inv: String(p.purchase_no || ''),
+                inv: invStr,
                 date: dp.length === 3 ? (dp[2] + '/' + dp[1] + '/' + dp[0]) : iso,
                 supplier: String(p.supplier_name || ''),
                 itemsSummary: String(p.notes || p.supplier_name || ''),
                 metode: String(p.payment_method || ''),
-                total: Number(p.total_amount || 0),
+                total: sisa,
+                totalAsli: totalAsli,
+                terbayar: terbayar,
                 umurHari: umur,
                 isOverdue30: umur > 30
               });
@@ -20992,6 +21030,14 @@
               if (typeof renderBghTable === 'function') try { renderBghTable(); } catch (_) {}
             }
           }
+          // Fetch pelunasan hutang (SETTLEMENT_AP) live dari general_ledger sebelum reapply List Hutang
+          try {
+            const _apGlRes = await fetch(cfg.url + '/rest/v1/general_ledger?select=source_ref,ref_no,debit,entry_date&source_module=eq.SETTLEMENT_AP&debit=gt.0&order=entry_date.asc,id.asc', { headers }).catch(() => null);
+            if (_apGlRes && _apGlRes.ok) {
+              const _apArr = await _apGlRes.json();
+              window._SB_AP_PAID_CACHE_ = Array.isArray(_apArr) ? _apArr : [];
+            }
+          } catch (_) {}
                     if (typeof window.vsReapplySbDeepSubmenus_ === 'function') window.vsReapplySbDeepSubmenus_();
           // Sembunyikan spinner "Memuat data..." / "Memproses..." segera setelah data Supabase tampil
           if (typeof setInitialLoading_ === 'function') setInitialLoading_(false);
