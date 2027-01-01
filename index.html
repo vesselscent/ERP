@@ -2252,7 +2252,7 @@
       <section id="page-purchasing" class="page hidden space-y-5">
         <div><h2 class="text-xl font-bold text-slate-900">Purchasing</h2></div>
         <div class="grid grid-cols-2 gap-3">
-          <div class="bg-white rounded-2xl border p-4"><p class="text-xs text-slate-500">Total Pembayaran DES-26</p><p id="purTotalText" class="text-lg font-bold mt-1">Rp0</p></div>
+          <div class="bg-white rounded-2xl border p-4"><p id="purTotalLabel" class="text-xs text-slate-500">Total Pembayaran JAN-27</p><p id="purTotalText" class="text-lg font-bold mt-1">Rp0</p></div>
           <div class="bg-white rounded-2xl border p-4"><p class="text-xs text-slate-500">Total Diskon Pembelian</p><p id="purDiskonText" class="text-lg font-bold text-emerald-700 mt-1">Rp0</p></div>
         </div>
         <div class="flex flex-wrap gap-2">
@@ -2371,10 +2371,15 @@
         <div id="pur-panel-list" class="pur-panel hidden bg-white rounded-2xl border p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="text-sm font-bold text-slate-900">Daftar Pembelian</h3>
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">Daftar Pembelian <span id="purListPeriodBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">Aktif</span></h3>
               <p id="purListSummary" class="text-[11px] text-slate-500">0 item pembelian</p>
             </div>
-            <input type="text" id="purListSearch" oninput="renderPurListTable()" placeholder="Cari invoice, supplier, item, metode..." class="w-full sm:w-64 border border-slate-300 rounded-xl px-3 py-1.5 text-xs" />
+            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <select id="purListPeriodFilter" onchange="onChangePurListPeriod(this.value)" class="border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-semibold bg-white text-slate-700">
+                <option value="__ACTIVE__">Periode Aktif</option>
+              </select>
+              <input type="text" id="purListSearch" oninput="renderPurListTable()" placeholder="Cari invoice, supplier, item, metode..." class="flex-1 sm:w-56 border border-slate-300 rounded-xl px-3 py-1.5 text-xs" />
+            </div>
           </div>
           <div id="purBulkBar" class="hidden flex flex-wrap items-center justify-between gap-2 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-2 text-xs">
             <div class="flex flex-wrap items-center gap-2">
@@ -9920,21 +9925,169 @@
       }
     }
 
+    window._SB_PURCHASES_ARCHIVE_CACHE_ = window._SB_PURCHASES_ARCHIVE_CACHE_ || {};
+    window._PUR_LIST_VIEW_PERIOD_ = '__ACTIVE__';
+    window._PUR_LIST_LOADING_ = false;
+
+    function populatePurListPeriodDropdown_() {
+      const sel = document.getElementById('purListPeriodFilter');
+      if (!sel) return;
+      const moOrder = { JAN:1, FEB:2, MAR:3, APR:4, MEI:5, MAY:5, JUN:6, JUL:7, AGU:8, AUG:8, SEP:9, OKT:10, OCT:10, NOV:11, DES:12, DEC:12 };
+      const moNames = ['JAN','FEB','MAR','APR','MEI','JUN','JUL','AGU','SEP','OKT','NOV','DES'];
+      const rank = pc => {
+        const m = String(pc || '').toUpperCase().match(/^([A-Z]{3})-(\d{2})$/);
+        return m ? (Number(m[2]) * 100 + (moOrder[m[1]] || 0)) : 0;
+      };
+      const label = pc => {
+        const m = String(pc || '').toUpperCase().match(/^([A-Z]{3})-(\d{2})$/);
+        return m ? (m[1].charAt(0) + m[1].slice(1).toLowerCase() + '-' + m[2]) : pc;
+      };
+      const actP = (typeof window._ACTIVE_PERIOD_LABEL_ === 'string' && window._ACTIVE_PERIOD_LABEL_) ? window._ACTIVE_PERIOD_LABEL_.toUpperCase() : 'JAN-27';
+      const set = new Set();
+      const actR = rank(actP) || 2701;
+      let y = 26, mo = 5;
+      while ((y * 100 + mo) < actR && (y * 100 + mo) < 3500) {
+        set.add(moNames[mo - 1] + '-' + String(y).padStart(2, '0'));
+        mo++;
+        if (mo > 12) { mo = 1; y++; }
+      }
+      if (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.trendData)) {
+        APP_DATA.trendData.forEach(t => {
+          const pc = String(t.periodCode || '').toUpperCase();
+          if (pc && pc !== actP && rank(pc) >= 2605) set.add(pc);
+        });
+      }
+      const list = Array.from(set).sort((a, b) => rank(b) - rank(a));
+      const curVal = window._PUR_LIST_VIEW_PERIOD_ || '__ACTIVE__';
+      sel.innerHTML = '<option value="__ACTIVE__">' + label(actP) + ' (Aktif)</option>' +
+        list.map(pc => '<option value="' + pc + '">' + label(pc) + ' (Arsip)</option>').join('');
+      sel.value = (curVal === '__ACTIVE__' || list.indexOf(curVal) !== -1) ? curVal : '__ACTIVE__';
+    }
+
+    async function onChangePurListPeriod(val) {
+      const v = String(val || '__ACTIVE__').trim().toUpperCase();
+      window._PUR_LIST_VIEW_PERIOD_ = (v === '__ACTIVE__' || !v) ? '__ACTIVE__' : v;
+      if (window._PUR_LIST_VIEW_PERIOD_ === '__ACTIVE__') {
+        renderPurListTable();
+        return;
+      }
+      const pc = window._PUR_LIST_VIEW_PERIOD_;
+      if (Array.isArray(window._SB_PURCHASES_ARCHIVE_CACHE_[pc])) {
+        renderPurListTable();
+        return;
+      }
+      window._PUR_LIST_LOADING_ = true;
+      renderPurListTable();
+      try {
+        const _rCfg = (typeof window.vsResolveSbConfig_ === 'function') ? window.vsResolveSbConfig_() : {};
+        const _sbUrl = (_rCfg.url || localStorage.getItem('vs_sb_url_v1') || 'https://vidmqwipgspjjbhciwdw.supabase.co').trim().replace(/\/+$/, '');
+        const _sbKey = (_rCfg.key || localStorage.getItem('vs_sb_pub_v1') || '').trim();
+        const _sbTok = (sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '').trim();
+        if (_sbKey && _sbTok) {
+          const headers = { 'apikey': _sbKey, 'Authorization': 'Bearer ' + _sbTok };
+          const moMap = { JAN:'01', FEB:'02', MAR:'03', APR:'04', MEI:'05', MAY:'05', JUN:'06', JUL:'07', AGU:'08', AUG:'08', SEP:'09', OKT:'10', OCT:'10', NOV:'11', DES:'12', DEC:'12' };
+          const mm = pc.match(/^([A-Z]{3})-(\d{2})$/);
+          let url = _sbUrl + '/rest/v1/purchases?select=purchase_no,purchase_date,supplier_name,payment_method,subtotal,discount,shipping_cost,total_amount,notes&order=id.desc&limit=1000';
+          if (mm && moMap[mm[1]]) {
+            const yr = 2000 + Number(mm[2]);
+            const mn = Number(moMap[mm[1]]);
+            const dStart = yr + '-' + String(mn).padStart(2, '0') + '-01';
+            const nYr = mn === 12 ? yr + 1 : yr;
+            const nMn = mn === 12 ? 1 : mn + 1;
+            const dEnd = nYr + '-' + String(nMn).padStart(2, '0') + '-01';
+            url += '&purchase_date=gte.' + dStart + '&purchase_date=lt.' + dEnd;
+          } else {
+            url += '&period_code=eq.' + encodeURIComponent(pc);
+          }
+          let res = await fetch(url, { headers });
+          let rows = res.ok ? await res.json().catch(() => []) : [];
+          if ((!Array.isArray(rows) || !rows.length) && mm) {
+            const url2 = _sbUrl + '/rest/v1/purchases?select=purchase_no,purchase_date,supplier_name,payment_method,subtotal,discount,shipping_cost,total_amount,notes&period_code=eq.' + encodeURIComponent(pc) + '&order=id.desc&limit=1000';
+            res = await fetch(url2, { headers });
+            rows = res.ok ? await res.json().catch(() => []) : [];
+          }
+          window._SB_PURCHASES_ARCHIVE_CACHE_[pc] = Array.isArray(rows) ? rows.map(r => {
+            const _d = String(r.purchase_date || '');
+            const _ym = _d.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            return {
+              rowIndex: 0,
+              date: _ym ? (_ym[3] + '/' + _ym[2] + '/' + _ym[1]) : _d,
+              inv: String(r.purchase_no || ''),
+              supplier: String(r.supplier_name || ''),
+              metode: String(r.payment_method || ''),
+              deskripsi: String(r.notes || r.supplier_name || '-'),
+              kategori: '-',
+              qty: 1,
+              diskon: Number(r.discount || 0),
+              total: Number(r.total_amount || 0)
+            };
+          }) : [];
+        } else {
+          window._SB_PURCHASES_ARCHIVE_CACHE_[pc] = [];
+        }
+      } catch (_) {
+        window._SB_PURCHASES_ARCHIVE_CACHE_[pc] = [];
+      } finally {
+        window._PUR_LIST_LOADING_ = false;
+        renderPurListTable();
+      }
+    }
+
     function renderPurListTable() {
       const tbody = document.getElementById('purListBody');
       const sumEl = document.getElementById('purListSummary');
       if (!tbody) return;
-      const all = (APP_DATA && Array.isArray(APP_DATA.allPurchases)) ? APP_DATA.allPurchases : ((APP_DATA && APP_DATA.recentPurchases) || []);
+      populatePurListPeriodDropdown_();
+      const viewP = window._PUR_LIST_VIEW_PERIOD_ || '__ACTIVE__';
+      const actP = (typeof window._ACTIVE_PERIOD_LABEL_ === 'string' && window._ACTIVE_PERIOD_LABEL_) ? window._ACTIVE_PERIOD_LABEL_.toUpperCase() : 'JAN-27';
+      const pLblShort = (viewP === '__ACTIVE__') ? actP : viewP;
+      const totLblEl = document.getElementById('purTotalLabel');
+      if (totLblEl) totLblEl.textContent = 'Total Pembayaran ' + pLblShort;
+      const badge = document.getElementById('purListPeriodBadge');
+      if (badge) {
+        if (viewP === '__ACTIVE__') {
+          badge.textContent = 'Aktif • ' + actP;
+          badge.className = 'px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700';
+        } else {
+          badge.textContent = 'Arsip • ' + viewP;
+          badge.className = 'px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800';
+        }
+      }
+      if (window._PUR_LIST_LOADING_) {
+        tbody.innerHTML = '<tr><td colspan="11" class="px-3 py-6 text-center text-slate-500">Memuat arsip pembelian ' + escHtml(viewP) + '...</td></tr>';
+        if (sumEl) sumEl.textContent = 'Memuat data periode ' + viewP + '...';
+        return;
+      }
+      let all = [];
+      if (viewP === '__ACTIVE__') {
+        const srcAll = (APP_DATA && Array.isArray(APP_DATA.allPurchases)) ? APP_DATA.allPurchases : ((APP_DATA && APP_DATA.recentPurchases) || []);
+        all = srcAll.filter(p => (typeof _vsOrderMatchesPeriod_ === 'function' ? _vsOrderMatchesPeriod_(p, actP) : true));
+      } else {
+        all = Array.isArray(window._SB_PURCHASES_ARCHIVE_CACHE_[viewP]) ? window._SB_PURCHASES_ARCHIVE_CACHE_[viewP] : [];
+      }
+      const _totVal = all.reduce((s, x) => s + Number(x.total || 0), 0);
+      const _dskVal = all.reduce((s, x) => s + Number(x.diskon || 0), 0);
+      const _ptEl = document.getElementById('purTotalText');
+      if (_ptEl && viewP !== '__ACTIVE__') _ptEl.textContent = fmtRp(_totVal);
+      else if (_ptEl && all.length === 0) _ptEl.textContent = 'Rp0';
+      const _pdEl = document.getElementById('purDiskonText');
+      if (_pdEl && viewP !== '__ACTIVE__') _pdEl.textContent = fmtRp(_dskVal);
       const q = ((document.getElementById('purListSearch') || {}).value || '').trim().toLowerCase();
       const filtered = all.filter(p => {
         if (!q) return true;
         return (p.inv + ' ' + p.supplier + ' ' + p.deskripsi + ' ' + p.metode + ' ' + p.kategori + ' ' + p.date).toLowerCase().indexOf(q) !== -1;
       });
-      if (sumEl) sumEl.textContent = filtered.length + ' item ditampilkan dari ' + all.length + ' baris pembelian';
+      if (sumEl) {
+        const pLbl = (viewP === '__ACTIVE__') ? actP : ('Arsip ' + viewP);
+        sumEl.textContent = filtered.length + ' item ditampilkan dari ' + all.length + ' baris pembelian (' + pLbl + ')';
+      }
       const validRows = new Set(all.map(x => Number(x.rowIndex)).filter(Boolean));
       Array.from(SELECTED_PUR_ROWS).forEach(r => { if (!validRows.has(r)) SELECTED_PUR_ROWS.delete(r); });
       if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="11" class="px-3 py-6 text-center text-slate-400">Tidak ada data pembelian yang cocok.</td></tr>';
+        const emptyMsg = viewP === '__ACTIVE__'
+          ? 'Belum ada pembelian untuk periode aktif ' + escHtml(actP) + '. Pilih periode bulan lalu di dropdown untuk melihat arsip.'
+          : 'Belum ada data pembelian di database untuk arsip periode ' + escHtml(viewP) + '.';
+        tbody.innerHTML = '<tr><td colspan="11" class="px-3 py-6 text-center text-slate-400">' + emptyMsg + '</td></tr>';
         updatePurBulkBar();
         return;
       }
