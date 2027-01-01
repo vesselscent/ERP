@@ -3562,16 +3562,12 @@
               <input type="checkbox" id="closePostDep" />
               <span>Sekalian jurnal penyusutan bulan ini dari <b>Daftar Asset</b> (<span id="closeDepAmt">Rp55.967</span>) &amp; tambah masa terpakai (+1 bulan)</span>
             </label>
-            <label class="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-sm">
-              <input type="checkbox" id="closeAutoBackup" checked />
-              <span>Sekalian <b>Auto-Backup</b> salinan file ke folder Google Drive <code>Backup_Vessel_Scent</code></span>
-            </label>
-            <div class="flex flex-wrap gap-2">
-              <button id="closeBtn" onclick="runCloseBook()" class="px-4 py-2.5 rounded-xl border bg-white hover:border-indigo-400 text-slate-900 font-bold text-sm">Arsip Snapshot Saja</button>
-              <button id="backupNowBtn" type="button" onclick="runManualBackup()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm">Backup ke Drive Sekarang</button>
+            <div class="hidden" aria-hidden="true">
+              <input type="checkbox" id="closeAutoBackup" />
+              <button id="closeBtn" type="button"></button>
+              <button id="backupNowBtn" type="button"></button>
+              <div id="backupResultBox" class="hidden"></div>
             </div>
-            <div id="backupResultBox" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800"></div>
-            <p class="text-xs text-slate-500">Arsip disimpan permanen sebagai sheet baru <code>CLOSE_[PERIODE]_[TANGGAL]</code> berisi snapshot Laba Rugi, Neraca, Trial Balance, dan Movement Stok.</p>
 
             <div class="border-t pt-4 space-y-3">
               <div>
