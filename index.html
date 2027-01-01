@@ -8806,8 +8806,12 @@
       window._SALES_LIST_LOADING_ = true;
       renderSalesListTable();
       try {
-        const cfg = (typeof window.vsGetSupabaseCfg_ === 'function') ? window.vsGetSupabaseCfg_() : null;
-        if (cfg && cfg.ready) {
+        const _rCfg = (typeof window.vsResolveSbConfig_ === 'function') ? window.vsResolveSbConfig_() : {};
+        const _sbUrl = (_rCfg.url || localStorage.getItem('vs_sb_url_v1') || 'https://vidmqwipgspjjbhciwdw.supabase.co').trim().replace(/\/+$/, '');
+        const _sbKey = (_rCfg.key || localStorage.getItem('vs_sb_pub_v1') || '').trim();
+        const _sbTok = (sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '').trim();
+        const cfg = { url: _sbUrl, key: _sbKey, tok: _sbTok, ready: Boolean(_sbKey && _sbTok) };
+        if (cfg.ready) {
           const headers = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
           const moMap = { JAN:'01', FEB:'02', MAR:'03', APR:'04', MEI:'05', MAY:'05', JUN:'06', JUL:'07', AGU:'08', AUG:'08', SEP:'09', OKT:'10', OCT:'10', NOV:'11', DES:'12', DEC:'12' };
           const mm = pc.match(/^([A-Z]{3})-(\d{2})$/);
@@ -8823,9 +8827,36 @@
           } else {
             url += '&period_code=eq.' + encodeURIComponent(pc);
           }
-          const res = await fetch(url, { headers });
-          const rows = res.ok ? await res.json().catch(() => []) : [];
-          window._SB_ORDERS_ARCHIVE_CACHE_[pc] = Array.isArray(rows) ? rows.map(r => (typeof _sbOrdToApp_ === 'function' ? _sbOrdToApp_(r) : r)) : [];
+          let res = await fetch(url, { headers });
+          let rows = res.ok ? await res.json().catch(() => []) : [];
+          if ((!Array.isArray(rows) || !rows.length) && mm) {
+            const url2 = cfg.url + '/rest/v1/orders?select=order_no,order_date,mitra_asal,mitra_tujuan,customer_name,product_name,variant,size_ml,qty,unit_price,discount,shipping_cost,total_amount,hpp_total,status,notes&period_code=eq.' + encodeURIComponent(pc) + '&order=id.desc&limit=1000';
+            res = await fetch(url2, { headers });
+            rows = res.ok ? await res.json().catch(() => []) : [];
+          }
+          window._SB_ORDERS_ARCHIVE_CACHE_[pc] = Array.isArray(rows) ? rows.map(r => {
+            if (typeof window._sbOrdToApp_ === 'function') return window._sbOrdToApp_(r);
+            const _d = String(r.order_date || '');
+            const _ym = _d.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            const _st = String(r.status || '').toUpperCase();
+            return {
+              no: String(r.order_no || '').replace(/^#/, ''),
+              date: _ym ? (_ym[3] + '/' + _ym[2] + '/' + _ym[1]) : _d,
+              pembeli: String(r.customer_name || ''),
+              penjual: String(r.mitra_asal || r.mitra_tujuan || ''),
+              deskripsi: String(r.product_name || ''),
+              tipe: String(r.variant || ''),
+              ml: Number(r.size_ml || 0),
+              qty: Number(r.qty || 1),
+              totalDiterima: Number(r.total_amount || 0),
+              total: Number(r.total_amount || 0),
+              diskon: Number(r.discount || 0),
+              ongkir: Number(r.shipping_cost || 0),
+              pembayaran: /BELUM\s*BAYAR|PIUTANG|UNPAID/.test(_st + ' ' + String(r.notes || '').toUpperCase()) ? 'BELUM BAYAR' : 'LUNAS',
+              catatan: String(r.notes || ''),
+              status: _st === 'PRODUKSI' ? 'ANTRIAN' : _st
+            };
+          }) : [];
         } else {
           window._SB_ORDERS_ARCHIVE_CACHE_[pc] = [];
         }
@@ -19630,6 +19661,7 @@
           shipped: st.indexOf('ANTAR') !== -1 || st === 'SELESAI'
         };
       }
+      window._sbOrdToApp_ = _sbOrdToApp_;
       window.vsRefreshDashboardOrdersKpi_ = function() {
         if (typeof APP_DATA === 'undefined' || !APP_DATA || !Array.isArray(APP_DATA.allOrders)) return;
         const orders = APP_DATA.allOrders;
@@ -21549,8 +21581,13 @@
             const disc = Number(pl.diskon || 0);
             const ongkir = Number(pl.ongkir || 0);
             const tot = Math.max(0, kotor - disc + ongkir);
+            const _ordDt = pl.date || new Date().toISOString().slice(0, 10);
+            const _mNames = ['JAN','FEB','MAR','APR','MEI','JUN','JUL','AGU','SEP','OKT','NOV','DES'];
+            const _dMatch = String(_ordDt).match(/^(\d{4})-(\d{2})-(\d{2})/);
+            const _derivedPeriod = _dMatch ? (_mNames[Math.max(0, Math.min(11, Number(_dMatch[2]) - 1))] + '-' + _dMatch[1].slice(2)) : p;
             const patchBody = {
-              order_date: pl.date || new Date().toISOString().slice(0, 10),
+              order_date: _ordDt,
+              period_code: _derivedPeriod,
               mitra_asal: String(pl.penjual || ''),
               customer_name: String(pl.pembeli || ''),
               product_name: String(pl.deskripsi || ''),
@@ -21576,6 +21613,18 @@
             let rows = resp.ok ? await resp.json() : [];
             if (!resp.ok || !Array.isArray(rows) || !rows.length) {
               resp = await fetch(sbUrl + '/rest/v1/orders?period_code=eq.' + encodeURIComponent(p) + '&order_no=eq.' + encodeURIComponent(String(no)), {
+                method: 'PATCH', headers: hdrs, body: JSON.stringify(patchBody)
+              });
+              rows = resp.ok ? await resp.json() : [];
+            }
+            if (!resp.ok || !Array.isArray(rows) || !rows.length) {
+              resp = await fetch(sbUrl + '/rest/v1/orders?order_no=eq.' + encodeURIComponent('#' + no), {
+                method: 'PATCH', headers: hdrs, body: JSON.stringify(patchBody)
+              });
+              rows = resp.ok ? await resp.json() : [];
+            }
+            if (!resp.ok || !Array.isArray(rows) || !rows.length) {
+              resp = await fetch(sbUrl + '/rest/v1/orders?order_no=eq.' + encodeURIComponent(String(no)), {
                 method: 'PATCH', headers: hdrs, body: JSON.stringify(patchBody)
               });
               rows = resp.ok ? await resp.json() : [];
