@@ -10386,15 +10386,23 @@
           .then(rows => {
             if (btn) { btn.disabled = false; btn.textContent = 'Tampilkan Kartu Stok'; }
             const arr = Array.isArray(rows) ? rows : [];
-            let totIn = 0, totOut = 0, saldo = 0;
+            let totIn = 0, totOut = 0;
+            arr.forEach(m => {
+              const q = Number(m.qty || 0);
+              const mt = String(m.move_type || '').toUpperCase();
+              const isOut = mt === 'OUT' || q < 0 || (mt === 'ADJ' && /penyesuaian\s*-|opname\s*-|\bkurang\b/i.test(String(m.notes || '')));
+              if (!isOut) totIn += Math.abs(q); else totOut += Math.abs(q);
+            });
+            const hasOpeningRow = arr.some(m => /AWAL|OPENING/i.test(String(m.move_type || '') + ' ' + String(m.notes || '')));
+            const derivedAwal = hasOpeningRow ? 0 : Math.round((dbQty - (totIn - totOut)) * 100) / 100;
+            let saldo = derivedAwal;
             const mapped = arr.map(m => {
               const q = Number(m.qty || 0);
               const mt = String(m.move_type || '').toUpperCase();
               const isOut = mt === 'OUT' || q < 0 || (mt === 'ADJ' && /penyesuaian\s*-|opname\s*-|\bkurang\b/i.test(String(m.notes || '')));
               const masuk = !isOut ? Math.abs(q) : 0;
               const keluar = isOut ? Math.abs(q) : 0;
-              totIn += masuk; totOut += keluar;
-              saldo += (masuk - keluar);
+              saldo = Math.round((saldo + masuk - keluar) * 100) / 100;
               const uc = Number(m.unit_cost || avgCost || 0);
               const dt = String(m.move_date || '').slice(0, 10);
               const dp = dt.split('-');
@@ -10421,7 +10429,7 @@
               sum.classList.remove('hidden');
               sum.innerHTML =
                 '<div class="bg-slate-50 border rounded-xl p-2.5"><p class="text-[10px] text-slate-500">Item</p><p class="text-xs font-bold truncate">' + escHtml(dispName) + '</p><p class="text-[10px] text-slate-400">' + fmtRp(avgCost) + '/u • ' + escHtml(sku) + '</p></div>' +
-                '<div class="bg-slate-50 border rounded-xl p-2.5"><p class="text-[10px] text-slate-500">Saldo Awal</p><p class="text-xs font-bold">0</p></div>' +
+                '<div class="bg-slate-50 border rounded-xl p-2.5"><p class="text-[10px] text-slate-500">Saldo Awal</p><p class="text-xs font-bold">' + derivedAwal + '</p></div>' +
                 '<div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5"><p class="text-[10px] text-emerald-700">Total Masuk</p><p class="text-xs font-bold text-emerald-800">+' + (Math.round(totIn * 100) / 100) + '</p></div>' +
                 '<div class="bg-rose-50 border border-rose-200 rounded-xl p-2.5"><p class="text-[10px] text-rose-700">Total Keluar</p><p class="text-xs font-bold text-rose-800">-' + (Math.round(totOut * 100) / 100) + '</p></div>' +
                 '<div class="bg-slate-50 border rounded-xl p-2.5"><p class="text-[10px] text-slate-500">Saldo Hitung</p><p class="text-xs font-bold">' + calc + '</p></div>' +
@@ -12774,6 +12782,7 @@
 
     function renderFinishedGoods() {
       if (typeof renderFgRequests === 'function') renderFgRequests();
+            if (typeof renderStockTable === 'function') try { renderStockTable(); } catch (_) {}
       const fg = (APP_DATA && APP_DATA.finishedGoods) || { summaryBySeller: [], summaryBySku: [] };
       const cardsEl = document.getElementById('fgSellerCards');
       const tbody = document.getElementById('fgSkuBody');
@@ -19609,7 +19618,10 @@
             const _sbFgList = window._SB_FG_CACHE_.map(f => {
               const _saldo = Number(f.saldo || 0);
               const _hpp = Number(f.avg_hpp || 0);
-              const _owner = String(f.tim_penjual || f.owner || 'Stok DB').trim() || 'Stok DB';
+              const _fgReqHit = Array.isArray(window._SB_FG_REQ_CACHE_)
+                ? window._SB_FG_REQ_CACHE_.find(rq => String(rq.sku || '').trim().toUpperCase() === String(f.sku || '').trim().toUpperCase() && String(rq.mitra_tujuan || '').trim())
+                : null;
+              const _owner = String(f.tim_penjual || f.mitra_tujuan || f.owner || (_fgReqHit ? _fgReqHit.mitra_tujuan : '') || 'Stok DB').trim() || 'Stok DB';
               return {
                 sku: String(f.sku || ''),
                 aroma: String(f.product_name || f.sku || ''),
@@ -20223,7 +20235,7 @@
         // Sinkronkan APP_DATA.kpi, Trend live row, CaLK, Mitra/Kerjasama & TaxRecap agar 1 sumber kebenaran!
         if (typeof APP_DATA !== 'undefined' && APP_DATA) {
           APP_DATA.kpi = Object.assign({}, APP_DATA.kpi || {}, {
-            penjualan: pjl, hpp: hpp, labaKotor: lk, beban: bbn, labaBersih: lb,
+            penjualan: pjl, hpp: hpp, labaKotor: lk, beban: bbn, pendLuar: pl, bebanLain: bl, labaBersih: lb,
             totalPembelian: totBeli, diskonPembelian: diskBeli,
             shopeePay: shopee, seaBank: seabank, piutang: piutang,
             spayLater: spay, kredivo: Number(byCode['212009'] || 0), piutangPengurus: Number(byCode['112030'] || 0), cadanganRusak: Number(byCode['212012'] || 0), persediaan: persediaan, alatPerlengkapan: alat
@@ -20236,6 +20248,9 @@
               _tHit.hpp = hpp;
               _tHit.labaKotor = lk;
               _tHit.beban = bbn;
+              _tHit.bebanOps = bbn;
+              _tHit.pendLuar = pl;
+              _tHit.bebanLain = bl;
               _tHit.labaBersih = lb;
               _tHit.totalPembelian = totBeli;
             }
@@ -20252,6 +20267,20 @@
           try { if (typeof renderKerjasamaPage === 'function') renderKerjasamaPage(); } catch (_) {}
           try { if (typeof renderCaLKPanel === 'function') renderCaLKPanel(); } catch (_) {}
           try { if (typeof renderTaxRecapPanel === 'function') renderTaxRecapPanel(); } catch (_) {}
+          try {
+            const _tbForDd = (Array.isArray(APP_DATA.tbRows) && APP_DATA.tbRows.length) ? APP_DATA.tbRows : [];
+            if (_tbForDd.length) {
+              const _akOpts = _tbForDd.map(a => '<option value="' + escHtml(a.akun) + '">' + escHtml(a.akun) + ' — ' + escHtml(a.nama) + '</option>').join('');
+              ['finDebit', 'finCredit', 'finInDebit', 'finInCredit'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el && el.options.length <= 1) {
+                  const pv = el.value;
+                  el.innerHTML = _akOpts;
+                  if (pv) el.value = pv;
+                }
+              });
+            }
+          } catch (_) {}
         }
         if (typeof window.vsSyncAccountingLiveFromSb_ === 'function') window.vsSyncAccountingLiveFromSb_(rows);
       };
@@ -20422,7 +20451,7 @@
             fetch(cfg.url + '/rest/v1/mitra?select=*&order=id.asc', { headers }).catch(() => null),
             fetch(cfg.url + '/rest/v1/team_members?select=nama,status,brand_name,logo_data&order=nama.asc', { headers }).catch(() => null),
             fetch(cfg.url + '/rest/v1/resellers?select=penjual,nama&order=penjual.asc,nama.asc', { headers }).catch(() => null),
-            fetch(cfg.url + '/rest/v1/finished_goods_stock?select=sku,product_name,variant,size_ml,sticker_type,saldo,avg_hpp&order=product_name.asc', { headers }).catch(() => null),
+            fetch(cfg.url + '/rest/v1/finished_goods_stock?select=*&order=product_name.asc', { headers }).catch(() => null),
             fetch(cfg.url + '/rest/v1/audit_logs?select=period_code,action,ref_no,actor,detail,created_at&order=id.desc&limit=100', { headers }).catch(() => null),
             fetch(cfg.url + '/rest/v1/bagi_hasil_policies?select=periode,prod_pct,ops_pct&order=periode.asc', { headers }).catch(() => null),
             fetch(cfg.url + '/rest/v1/fg_requests?select=id,request_date,sku,product_name,qty,mitra_tujuan,status,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=300', { headers }).catch(() => null),
@@ -20493,6 +20522,12 @@
                 });
               }
               window.APP_DATA.bibitList = (window.APP_DATA.allStock || []).filter(s => String(s.kategori || '').toUpperCase().indexOf('BIBIT') !== -1);
+              if (!window.APP_DATA.avgMap) window.APP_DATA.avgMap = {};
+              inv.forEach(x => {
+                const nm = String(x.item_name || x.sku || '').trim().toUpperCase();
+                if (nm) window.APP_DATA.avgMap[nm] = Number(x.avg_cost || 0);
+              });
+              if (typeof recalcOrder === 'function') try { recalcOrder(); } catch (_) {}
               const _opnTb = document.getElementById('opnameTableBody');
               if (_opnTb && Array.isArray(window.APP_DATA.allStock)) {
                 _opnTb.innerHTML = window.APP_DATA.allStock.map(i =>
@@ -20508,7 +20543,9 @@
               if (_scSel && _scSel.options.length <= 1 && Array.isArray(window.APP_DATA.allStock)) {
                 _scSel.innerHTML = '<option value="">-- Pilih Item --</option>' + window.APP_DATA.allStock.map(i => '<option value="' + esc(i.nama) + '">' + esc(i.kode) + ' — ' + esc(i.nama) + '</option>').join('');
               }
-              if (typeof renderAromaCatalog === 'function') try { renderAromaCatalog(); } catch (_) {}
+              if (typeof renderCustomerAromaCatalog === 'function') try { renderCustomerAromaCatalog(); } catch (_) {}
+              if (typeof renderMarginPerAroma === 'function') try { renderMarginPerAroma(); } catch (_) {}
+              if (typeof renderCustomerRepeatPanel === 'function') try { renderCustomerRepeatPanel(); } catch (_) {}
               if (typeof renderCriticalStockAlert === 'function') try { renderCriticalStockAlert(); } catch (_) {}
               if (typeof renderStockTable === 'function') try { renderStockTable(); } catch (_) {}
             }
@@ -20761,8 +20798,8 @@
                 labaKotor: Number(k.labaKotor || 0),
                 marginPct: Number(k.penjualan || 0) > 0 ? (Number(k.labaKotor || 0) / Number(k.penjualan || 0)) * 100 : 0,
                 bebanOps: Number(k.beban || 0),
-                pendLuar: 0,
-                bebanLain: 0,
+                pendLuar: Number(k.pendLuar || 0),
+                bebanLain: Number(k.bebanLain || 0),
                 labaBersih: Number(k.labaBersih || 0),
                 kasSetara: Number(k.shopeePay || 0) + Number(k.seaBank || 0) + Number(k.piutang || 0),
                 shopeePay: Number(k.shopeePay || 0) + Number(k.seaBank || 0),
@@ -20796,28 +20833,44 @@
               if (typeof renderTaxRecapPanel === 'function') try { renderTaxRecapPanel(); } catch (_) {}
               // 8. Sync Jadwal Bagi Hasil dari monthly_trends
               if (!window.APP_DATA.paySchedule) window.APP_DATA.paySchedule = {};
+              const _bghActiveRank = _pRank(period);
+              const _bghNames = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
               const _bghRows = mapped.map(r => {
                 const lb = Number(r.labaBersih || 0);
+                const omz = Number(r.penjualan || 0);
                 const novOmz = Number(r.noviOmzet || 0);
                 const maulOmz = Number(r.maulidyaOmzet || 0);
-                const totOmz = novOmz + maulOmz || Number(r.penjualan || 0);
-                const jasaProd = Math.round(Math.max(0, lb) * 0.05);
-                const opsDit = Math.round(Math.max(0, lb) * 0.10);
+                const totOmz = (novOmz + maulOmz) || omz;
+                const _rk = _pRank(r.periodCode);
+                const _yr = Math.floor(_rk / 100);
+                const _mo = _rk % 100;
+                const _dueTotalMo = (_yr * 12 + (_mo - 1)) + 3;
+                const _dueYr = Math.floor(_dueTotalMo / 12);
+                const _dueMo = (_dueTotalMo % 12) + 1;
+                const _dueRank = _dueYr * 100 + _dueMo;
+                const _dueLabel = _bghNames[_dueMo - 1] + '-' + String(_dueYr).padStart(2, '0');
+                const _isDueNow = _dueRank === _bghActiveRank;
+                const _isPastDue = _dueRank < _bghActiveRank;
+                const jasaProd = Math.round(omz * 0.05);
+                const opsDit = Math.round(omz * 0.10);
                 const netShare = Math.max(0, lb - jasaProd - opsDit);
+                const novPct = totOmz > 0 ? Math.round((novOmz / totOmz) * 100) : 0;
+                const maulPct = totOmz > 0 ? Math.round((maulOmz / totOmz) * 100) : 0;
                 const novSh = totOmz > 0 ? Math.round(netShare * (novOmz / totOmz)) : 0;
                 const maulSh = totOmz > 0 ? Math.round(netShare * (maulOmz / totOmz)) : 0;
                 return {
                   periode: r.periode,
-                  jatuhTempo: '+3 Bulan',
-                  omzet: Number(r.penjualan || 0),
+                  jatuhTempo: _dueLabel,
+                  omzet: omz,
                   labaBersih: lb,
-                  isDueNow: false,
-                  isPastDue: false,
+                  isLive: !!r.isLive,
+                  isDueNow: _isDueNow,
+                  isPastDue: _isPastDue,
                   jasaProduksi: { pct: 5, nominal: jasaProd, paid: false },
                   opsDitahan: { pct: 10, nominal: opsDit },
                   sellers: [
-                    { nama: 'Novi', omzet: novOmz, nominal: novSh, paid: Number(r.noviBagiHasil || 0) > 0 },
-                    { nama: 'Maulidya', omzet: maulOmz, nominal: maulSh, paid: Number(r.maulidyaBagiHasil || 0) > 0 }
+                    { nama: 'Novi', omzet: novOmz, pct: novPct, nominal: novSh, paid: false },
+                    { nama: 'Maulidya', omzet: maulOmz, pct: maulPct, nominal: maulSh, paid: false }
                   ]
                 };
               });
@@ -21919,6 +21972,26 @@ window.vsSyncMasterDataFromSb_ = async function() {
       if (Array.isArray(rsls) && rsls.length) {
         if (window.APP_DATA) window.APP_DATA.resellerEntries = rsls;
         rBox.innerHTML = rsls.map(r => '<div class="flex justify-between items-center bg-slate-50 rounded-xl px-3 py-1.5 text-xs"><span><b>' + escHtml(r.nama) + '</b> <span class="text-slate-400">(' + escHtml(r.penjual) + ')</span></span></div>').join('');
+      }
+    }
+    const [varR, katR] = await Promise.all([
+      fetch(url + '/rest/v1/product_variants?select=ml,harga_premium,harga_murni&order=ml.asc', { headers }).catch(() => null),
+      fetch(url + '/rest/v1/item_categories?select=nama&order=nama.asc', { headers }).catch(() => null)
+    ]);
+    if (varR && varR.ok) {
+      const vs = await varR.json().catch(() => []);
+      if (Array.isArray(vs) && vs.length) {
+        const vMapped = vs.map(v => ({ ml: Number(v.ml || 0), hargaPremium: Number(v.harga_premium || 0), hargaMurni: Number(v.harga_murni || 0) }));
+        if (window.APP_DATA) window.APP_DATA.varianList = vMapped;
+        const vb = document.getElementById('varianListBody');
+        if (vb) vb.innerHTML = vMapped.map(v => '<tr><td class="py-2 pr-2 font-bold">' + v.ml + ' ml</td><td class="py-2 pr-2 text-right">' + fmtRp(v.hargaPremium) + '</td><td class="py-2 pr-2 text-right">' + fmtRp(v.hargaMurni) + '</td><td class="py-2 pr-2 font-mono text-[10px] text-slate-500">BOTOL ' + v.ml + ' ML</td><td class="py-2 text-right space-x-2"><button onclick="editVarian(' + v.ml + ',' + v.hargaPremium + ',' + v.hargaMurni + ')" class="text-xs text-indigo-700 font-bold">Edit</button><button onclick="delVarian(' + v.ml + ')" class="text-xs text-rose-600 font-bold">Hapus</button></td></tr>').join('');
+      }
+    }
+    if (katR && katR.ok) {
+      const ks = await katR.json().catch(() => []);
+      if (Array.isArray(ks) && ks.length) {
+        if (window.APP_DATA) window.APP_DATA.kategoriList = ks.map(k => k.nama);
+        if (typeof renderKategoriAndSync === 'function') try { renderKategoriAndSync(); } catch (_) {}
       }
     }
   } catch (_) {}
