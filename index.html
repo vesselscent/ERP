@@ -19696,6 +19696,43 @@
             }
           }
 
+          // 3b. Sync Payroll (10% Omzet) langsung dari Supabase (_SB_TB_CACHE_ + _SB_ORDERS_CACHE_)
+          if (Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length) {
+            const _prOmzet = window._SB_TB_CACHE_
+              .filter(x => String(x.category || '').toUpperCase() === 'PENDAPATAN')
+              .reduce((a, x) => a + (Number(x.total_credit || 0) - Number(x.total_debit || 0)), 0);
+            const _prRow = window._SB_TB_CACHE_.find(x => String(x.account_code || '').trim() === '500001');
+            const _prPaid = _prRow ? Math.max(0, Number(_prRow.total_debit || 0) - Number(_prRow.total_credit || 0)) : 0;
+            const _bySeller = {};
+            if (Array.isArray(window._SB_ORDERS_CACHE_)) {
+              window._SB_ORDERS_CACHE_.forEach(o => {
+                if (String(o.status || '').toUpperCase() === 'VOID') return;
+                const seller = String(o.mitra_asal || o.mitra_tujuan || 'Lainnya').trim();
+                const gross = Number(o.total_amount || 0) + Number(o.discount || 0);
+                _bySeller[seller] = (_bySeller[seller] || 0) + gross;
+              });
+            }
+            const _splitInfo = Object.keys(_bySeller).sort().map(nm => ({
+              nama: nm,
+              omzet: _bySeller[nm],
+              info10: Math.round(_bySeller[nm] * 0.10)
+            }));
+            const _novi = _splitInfo.find(s => /NOVI/i.test(s.nama));
+            const _maul = _splitInfo.find(s => /MAUL/i.test(s.nama));
+            if (!window.APP_DATA.paySchedule) window.APP_DATA.paySchedule = {};
+            window.APP_DATA.paySchedule.payroll = {
+              omzet: _prOmzet,
+              nominal: Math.round(_prOmzet * 0.10),
+              akun: { kode: '500001', nama: 'BEBAN GAJI' },
+              splitInfo: _splitInfo,
+              noviInfo: _novi ? _novi.info10 : 0,
+              maulidyaInfo: _maul ? _maul.info10 : 0,
+              paid: _prPaid > 0,
+              paidNominal: _prPaid
+            };
+            if (typeof renderPaySchedule === 'function') try { renderPaySchedule(); } catch (_) {}
+          }
+
           // 4. Sync Arus Kas (cashFlow) dari v_trial_balance (akun kas 112001/112010/112020)
           if (Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length) {
             const kasCodes = new Set(['112001', '112010', '112020']);
