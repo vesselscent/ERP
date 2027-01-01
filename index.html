@@ -7234,7 +7234,16 @@
           box.classList.remove('hidden');
           box.innerHTML = '<b>Tutup Buku Supabase Berhasil!</b><br>Periode <b>' + escHtml(_sbCloseP) + '</b> sudah <b>CLOSED</b>, dan periode <b>' + escHtml(_sbNextP) + ' (' + escHtml(_nextLbl) + ')</b> sudah <b>OPEN</b> dengan <b>' + carried + ' akun Neraca</b> dibawa sebagai saldo awal.';
         }
+        window._PREV_PERIOD_LABEL_ = _sbCloseP;
+        window._ACTIVE_PERIOD_LABEL_ = _sbNextP;
+        try { localStorage.setItem('vs_sb_active_period_v1', _sbNextP); } catch (_) {}
+        const _sl = document.getElementById('sidePeriodLabel');
+        if (_sl) _sl.textContent = 'Periode ' + _sbNextP;
+        const _tb = document.getElementById('topPeriodBadge');
+        if (_tb) _tb.textContent = _sbNextP;
+        if (typeof window.vsSyncClosingLabels_ === 'function') try { window.vsSyncClosingLabels_(); } catch (_) {}
         if (typeof window.renderPeriodSwitchers_ === 'function') try { window.renderPeriodSwitchers_(); } catch (_) {}
+        if (typeof window.vsHydrateFastFromSupabase_ === 'function') try { window.vsHydrateFastFromSupabase_(); } catch (_) {}
       }).catch(err => {
         btn.disabled = false; btn.textContent = 'Tutup Buku & Roll-Over ke Periode Baru';
         showToast('Gagal tutup buku Supabase: ' + ((err && err.message) || err), true);
@@ -22298,6 +22307,38 @@ window.vsSyncClosingLabels_ = function() {
     }
   }
 };
+window.vsAutoPickOpenPeriodFromSupabase_ = async function() {
+  try {
+    const pub = localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_;
+    const tok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1');
+    const url = (localStorage.getItem('vs_sb_url_v1') || window.VS_DEFAULT_SB_URL_ || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
+    if (!pub || !tok) return;
+    const res = await fetch(url + '/rest/v1/periods?select=period_code,status,start_date&order=start_date.desc&limit=24', {
+      headers: { 'apikey': pub, 'Authorization': 'Bearer ' + tok }
+    });
+    if (!res.ok) return;
+    const rows = await res.json();
+    if (!Array.isArray(rows) || !rows.length) return;
+    const openRows = rows.filter(r => String(r.status || '').toUpperCase() === 'OPEN');
+    if (!openRows.length) return;
+    const latestOpen = String(openRows[0].period_code || '').trim().toUpperCase();
+    const cur = String(window._ACTIVE_PERIOD_LABEL_ || 'DES-26').trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+    const curRow = rows.find(r => String(r.period_code || '').trim().toUpperCase() === cur);
+    const curClosed = curRow && String(curRow.status || '').toUpperCase() === 'CLOSED';
+    if (latestOpen && (curClosed || !localStorage.getItem('vs_sb_active_period_v1'))) {
+      window._ACTIVE_PERIOD_LABEL_ = latestOpen;
+      try { localStorage.setItem('vs_sb_active_period_v1', latestOpen); } catch (_) {}
+      const sl = document.getElementById('sidePeriodLabel');
+      if (sl) sl.textContent = 'Periode ' + latestOpen;
+      const tb = document.getElementById('topPeriodBadge');
+      if (tb) tb.textContent = latestOpen;
+      if (typeof window.vsSyncClosingLabels_ === 'function') window.vsSyncClosingLabels_();
+      if (typeof window.renderPeriodSwitchers_ === 'function') window.renderPeriodSwitchers_();
+      if (typeof window.vsHydrateFastFromSupabase_ === 'function') window.vsHydrateFastFromSupabase_();
+    }
+  } catch (_) {}
+};
+setTimeout(() => { try { window.vsAutoPickOpenPeriodFromSupabase_(); } catch (_) {} }, 1200);
 setTimeout(() => { try { window.vsSyncClosingLabels_(); } catch (_) {} }, 800);
 setInterval(() => { try { const p = document.getElementById('acc-close'); if (p && !p.classList.contains('hidden')) window.vsSyncClosingLabels_(); } catch (_) {} }, 1500);
 </script>
