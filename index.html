@@ -19542,29 +19542,7 @@
         };
       }
 
-      // 2. Accounting: Hapus Jurnal Manual -> delete_manual_journal
-      if (typeof window.confirmDeleteJournalByRef === 'function' && !window._vsDelJrnPatched_) {
-        window._vsDelJrnPatched_ = true;
-        const _orig = window.confirmDeleteJournalByRef;
-        window.confirmDeleteJournalByRef = async function(refNo) {
-          if (!sbReady()) return _orig.apply(this, arguments);
-          const ref = String(refNo || '').trim();
-          if (!ref) return;
-          if (!(await vsConfirm('Hapus jurnal ' + ref + ' dari Supabase?'))) return;
-          try {
-            const r = await window.vsSbCallRpc_('delete_manual_journal', {
-              p_period_code: activePeriod(),
-              p_ref_no: ref,
-              p_actor: actor()
-            });
-            showToast('Jurnal ' + ref + ' dihapus dari Supabase (' + r.ms + ' ms).', false);
-            if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
-            if (typeof renderGlTable === 'function') renderGlTable();
-          } catch (err) {
-            showToast('Gagal hapus jurnal di Supabase: ' + (err.message || err), true);
-          }
-        };
-      }
+      // 2. Accounting: Hapus Jurnal — delegasikan langsung ke confirmDeleteJournalByRef() utama (delete_journal_by_ref)
 
       // 3. Inventory FG: Selesaikan Permintaan FG -> complete_fg_request
       if (typeof window.completeOneFgReq === 'function' && !window._vsCompFgPatched_) {
