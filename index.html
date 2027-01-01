@@ -19775,9 +19775,10 @@
           }
 
           // 2. Sync piutangList dari _SB_ORDERS_CACHE_ (hanya yang BELUM BAYAR & tidak VOID)
-          if (Array.isArray(window._SB_ORDERS_CACHE_) && window._SB_ORDERS_CACHE_.length) {
+          const _arSrc = (Array.isArray(window._SB_ALL_AR_CACHE_) && window._SB_ALL_AR_CACHE_.length) ? window._SB_ALL_AR_CACHE_ : window._SB_ORDERS_CACHE_;
+          if (Array.isArray(_arSrc) && _arSrc.length) {
             const ar = [];
-            window._SB_ORDERS_CACHE_.forEach(o => {
+            _arSrc.forEach(o => {
               const st = String(o.status || '').toUpperCase();
               const nt = String(o.notes || '').toUpperCase();
               if (st === 'VOID') return;
@@ -19851,10 +19852,11 @@
           }
 
           // 3. Sync hutangList dari _SB_PURCHASES_CACHE_ + kurangi pelunasan SETTLEMENT_AP live dari general_ledger
-          if (Array.isArray(window._SB_PURCHASES_CACHE_) && window._SB_PURCHASES_CACHE_.length) {
+          const _apSrc = (Array.isArray(window._SB_ALL_AP_CACHE_) && window._SB_ALL_AP_CACHE_.length) ? window._SB_ALL_AP_CACHE_ : window._SB_PURCHASES_CACHE_;
+          if (Array.isArray(_apSrc) && _apSrc.length) {
             const _apPaidMap = {};
             const _purByInv = {};
-            window._SB_PURCHASES_CACHE_.forEach(p => {
+            _apSrc.forEach(p => {
               const k = String(p.purchase_no || '').trim().toUpperCase();
               if (k) _purByInv[k] = p;
             });
@@ -19893,7 +19895,7 @@
               });
             } catch (_) {}
             const ap = [];
-            window._SB_PURCHASES_CACHE_.forEach(p => {
+            _apSrc.forEach(p => {
               const st = String(p.status || '').toUpperCase();
               const mt = String(p.payment_method || '').toUpperCase();
               const nt = String(p.notes || '').toUpperCase();
@@ -20727,8 +20729,14 @@
           }
           if (ordRes.ok) {
             const ords = await ordRes.json();
-            if (Array.isArray(ords) && ords.length) {
+            if (Array.isArray(ords)) {
               window._SB_ORDERS_CACHE_ = ords;
+              if (!ords.length && window.APP_DATA) {
+                window.APP_DATA.allOrders = [];
+                window.APP_DATA.recentOrders = [];
+                window.APP_DATA.sellerStats = {};
+                if (typeof window.vsMergeSbOrdersIntoAppData_ === 'function') window.vsMergeSbOrdersIntoAppData_();
+              }
               let maxNo = 0;
               const mitraSet = {};
               ords.forEach(o => {
@@ -20756,8 +20764,12 @@
           }
           if (purRes && purRes.ok) {
             const purs = await purRes.json();
-            if (Array.isArray(purs) && purs.length) {
+            if (Array.isArray(purs)) {
               window._SB_PURCHASES_CACHE_ = purs;
+              if (!purs.length && window.APP_DATA) {
+                window.APP_DATA.allPurchases = [];
+                window.APP_DATA.recentPurchases = [];
+              }
               if (typeof window.vsMergeSbPurchasesIntoAppData_ === 'function') window.vsMergeSbPurchasesIntoAppData_();
             }
           }
@@ -21104,6 +21116,15 @@
               if (typeof renderBghTable === 'function') try { renderBghTable(); } catch (_) {}
             }
           }
+          // Fetch piutang & hutang belum lunas lintas periode agar saldo DES-26 tetap muncul di JAN-27
+          try {
+            const [_allArRes, _allApRes] = await Promise.all([
+              fetch(cfg.url + '/rest/v1/orders?select=order_no,order_date,customer_name,mitra_asal,mitra_tujuan,product_name,variant,size_ml,qty,total_amount,status,notes&or=(status.ilike.*BELUM*,status.ilike.*PIUTANG*,status.ilike.*UNPAID*,notes.ilike.*BELUM*)&order=order_date.desc&limit=500', { headers }).catch(() => null),
+              fetch(cfg.url + '/rest/v1/purchases?select=purchase_no,purchase_date,supplier_name,notes,payment_method,total_amount&or=(payment_method.ilike.*SPAY*,payment_method.ilike.*KREDIV*,payment_method.ilike.*HUTANG*,payment_method.ilike.*PAYLATER*,payment_method.ilike.*KREDIT*,notes.ilike.*BELUM*)&order=purchase_date.desc&limit=500', { headers }).catch(() => null)
+            ]);
+            if (_allArRes && _allArRes.ok) { const a = await _allArRes.json(); window._SB_ALL_AR_CACHE_ = Array.isArray(a) ? a : []; }
+            if (_allApRes && _allApRes.ok) { const p = await _allApRes.json(); window._SB_ALL_AP_CACHE_ = Array.isArray(p) ? p : []; }
+          } catch (_) {}
           // Fetch pelunasan hutang (SETTLEMENT_AP) live dari general_ledger sebelum reapply List Hutang
           try {
             const _apGlRes = await fetch(cfg.url + '/rest/v1/general_ledger?select=source_ref,ref_no,debit,entry_date,account_code&or=(source_module.eq.SETTLEMENT_AP,ref_no.like.PEL-AP-*)&debit=gt.0&order=entry_date.asc,id.asc', { headers }).catch(() => null);
