@@ -22066,6 +22066,96 @@
             return { ok: true, message: 'Stok barang jadi tersimpan di Supabase (' + r.ms + ' ms).', rpc: r.data };
           }
 
+          case 'submitPurchaseBatch': {
+            const rawItems = Array.isArray(pl.items) ? pl.items : [];
+            const validItems = rawItems.filter(it => String(it.deskripsi || '').trim() && Number(it.qty || 0) > 0 && Number(it.nilai || 0) > 0);
+            if (!validItems.length) throw new Error('Minimal 1 item pembelian valid diperlukan.');
+            const inv = String(pl.noInvoice || '').trim();
+            const supplier = String(pl.supplier || '').trim() || 'Supplier';
+            const metode = String(pl.metode || 'ShopeePay').trim();
+            const ongkir = Number(pl.ongkir || 0);
+            const layanan = Number(pl.layanan || 0);
+            const diskon = Number(pl.diskon || 0);
+            const subtotal = validItems.reduce((s, it) => s + Number(it.nilai || 0), 0);
+            const total = Math.round((subtotal + ongkir + layanan - diskon) * 100) / 100;
+            const dateVal = String(pl.date || new Date().toISOString().slice(0, 10)).trim();
+            const _mNames = ['JAN','FEB','MAR','APR','MEI','JUN','JUL','AGU','SEP','OKT','NOV','DES'];
+            const _dM = dateVal.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            const _pCode = _dM ? (_mNames[Math.max(0, Math.min(11, Number(_dM[2]) - 1))] + '-' + _dM[1].slice(2)) : p;
+            const _invPool = (Array.isArray(window._SB_INV_CACHE_) && window._SB_INV_CACHE_.length)
+              ? window._SB_INV_CACHE_
+              : ((typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.stockItems)) ? APP_DATA.stockItems : []);
+            const pItems = validItems.map(it => {
+              const nm = String(it.deskripsi || '').trim();
+              const nmUp = nm.toUpperCase();
+              const kat = String(it.kategori || 'LAINNYA').trim().toUpperCase();
+              const qty = Number(it.qty || 0);
+              const nilai = Number(it.nilai || 0);
+              const match = _invPool.find(s => String(s.item_name || s.nama || '').trim().toUpperCase() === nmUp || String(s.sku || s.kode || '').trim().toUpperCase() === nmUp);
+              const sku = match ? String(match.sku || match.kode || '').trim() : nmUp.replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24);
+              const unit = match ? String(match.unit || 'pcs') : (/BIBIT|ABSOLUT|CAMPUR|ALKOHOL|SOLVENT/.test(kat) ? 'ml' : 'pcs');
+              return {
+                sku: sku,
+                item_name: nm,
+                category: kat,
+                unit: unit,
+                qty: qty,
+                unit_cost: qty > 0 ? Math.round((nilai / qty) * 10000) / 10000 : 0
+              };
+            });
+            const creditAcc = /spaylater/i.test(metode) ? '212010' : /kredivo/i.test(metode) ? '212009' : /seabank/i.test(metode) ? '112001' : /shopeepay/i.test(metode) ? '112010' : '212011';
+            const refTag = inv || pItems.map(x => x.item_name).slice(0, 2).join(', ');
+            const gl = validItems.map(it => ({
+              account_code: '110000',
+              debit: Number(it.nilai || 0),
+              credit: 0,
+              description: String(it.deskripsi || '').trim() + ' - ' + Number(it.qty || 0)
+            }));
+            if (ongkir > 0) gl.push({ account_code: '510020', debit: ongkir, credit: 0, description: 'Ongkir ' + refTag });
+            if (layanan > 0) gl.push({ account_code: '510030', debit: layanan, credit: 0, description: 'Layanan ' + refTag });
+            if (diskon > 0) gl.push({ account_code: '610021', debit: 0, credit: diskon, description: 'Diskon ' + refTag });
+            gl.push({ account_code: creditAcc, debit: 0, credit: total, description: 'Pembelian ' + refTag });
+            const r = await window.vsSbCallRpc_('post_purchase_atomic', {
+              p_purchase: {
+                period_code: _pCode,
+                purchase_no: inv || '',
+                purchase_date: dateVal || null,
+                supplier_name: supplier,
+                subtotal: subtotal,
+                discount: diskon,
+                shipping_cost: ongkir + layanan,
+                total_amount: total,
+                payment_method: metode,
+                notes: 'Input Otomatis (' + validItems.length + ' item)'
+              },
+              p_items: pItems,
+              p_gl_lines: gl,
+              p_actor: act
+            });
+            if (typeof APP_DATA !== 'undefined' && APP_DATA) {
+              if (!Array.isArray(APP_DATA.allPurchases)) APP_DATA.allPurchases = [];
+              const _dp = dateVal.split('-');
+              const _dt = (_dp.length === 3) ? (_dp[2] + '/' + _dp[1] + '/' + _dp[0]) : dateVal;
+              APP_DATA.allPurchases.unshift({
+                rowIndex: 0,
+                date: _dt,
+                inv: String((r.data && r.data.purchase_no) || inv || ''),
+                supplier: supplier,
+                metode: metode,
+                deskripsi: pItems.map(x => x.item_name + ' (' + x.qty + ')').join(', '),
+                kategori: pItems[0] ? pItems[0].category : 'BIBIT',
+                qty: pItems.reduce((a, x) => a + Number(x.qty || 0), 0),
+                total: total
+              });
+              if (typeof renderPurListTable === 'function') renderPurListTable();
+            }
+            if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+            if (typeof window.vsHydrateFastFromSupabase_ === 'function') {
+              setTimeout(() => { try { window.vsHydrateFastFromSupabase_(); } catch (_) {} }, 250);
+            }
+            return { ok: true, message: 'Pembelian tersimpan ke Supabase • ' + String((r.data && r.data.purchase_no) || inv || 'OK') + ' (' + validItems.length + ' item, ' + r.ms + ' ms).', rpc: r.data };
+          }
+
           default:
             return null;
         }
@@ -22078,7 +22168,7 @@
         const mapped = new Set([
           'submitBatchOpname', 'settleReceivable', 'settleReceivablesBatch',
           'settlePayable', 'settlePayablesBatch', 'updateOrder', 'deleteOrder',
-          'deletePurchaseRow', 'deletePurchaseRowsBatch', 'recordPayroll',
+          'submitPurchaseBatch', 'deletePurchaseRow', 'deletePurchaseRowsBatch', 'recordPayroll',
           'recordTaxPayment', 'payBagiHasil', 'recordCadanganBarangRusak',
           'completeFgRequest', 'deleteFgRequest', 'setOrdersShippedBatch',
           'completeProductionBatch', 'addFinishedGoodsStock', 'adjustFinishedGoods', 'saveMitra', 'deleteMitra', 'addTeamMember', 'deleteTeamMember', 'saveTeamBrand', 'addReseller', 'deleteReseller',
