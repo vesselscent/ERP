@@ -18881,10 +18881,11 @@
               : null;
             const sku = match ? match.kode : (() => {
               const _pool = (Array.isArray(window._SB_INV_CACHE_) && window._SB_INV_CACHE_.length) ? window._SB_INV_CACHE_ : ((typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.stockItems)) ? APP_DATA.stockItems : []);
-              let _mx = 10000;
+              const _isBib = String(kat || '').toUpperCase().indexOf('BIBIT') !== -1;
+              let _mx = _isBib ? 10000 : 50000;
               _pool.forEach(s => {
                 const _k = String(s.sku || s.kode || '').trim();
-                if (/^\d+$/.test(_k)) { const _n = parseInt(_k, 10); if (_n > _mx) _mx = _n; }
+                if (_isBib ? /^1\d{4}$/.test(_k) : /^\d+$/.test(_k)) { const _n = parseInt(_k, 10); if (_n > _mx) _mx = _n; }
               });
               return String(_mx + 1);
             })();
@@ -22246,10 +22247,12 @@
             const _invPool = (Array.isArray(window._SB_INV_CACHE_) && window._SB_INV_CACHE_.length)
               ? window._SB_INV_CACHE_
               : ((typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.stockItems)) ? APP_DATA.stockItems : []);
-            let _nextNumSku = 10000;
+            let _nextBibitSku = 10000;
+            let _nextOtherSku = 50000;
             _invPool.forEach(s => {
               const _k = String(s.sku || s.kode || '').trim();
-              if (/^\d+$/.test(_k)) { const _n = parseInt(_k, 10); if (_n > _nextNumSku) _nextNumSku = _n; }
+              if (/^1\d{4}$/.test(_k)) { const _n = parseInt(_k, 10); if (_n > _nextBibitSku) _nextBibitSku = _n; }
+              else if (/^\d+$/.test(_k)) { const _n = parseInt(_k, 10); if (_n > _nextOtherSku) _nextOtherSku = _n; }
             });
             const _usedSkus = new Set(_invPool.map(s => String(s.sku || s.kode || '').trim().toUpperCase()));
             const pItems = validItems.map(it => {
@@ -22261,8 +22264,13 @@
               const match = _invPool.find(s => String(s.item_name || s.nama || '').trim().toUpperCase() === nmUp || String(s.sku || s.kode || '').trim().toUpperCase() === nmUp);
               let sku = match ? String(match.sku || match.kode || '').trim() : '';
               if (!sku) {
-                do { _nextNumSku++; } while (_usedSkus.has(String(_nextNumSku)));
-                sku = String(_nextNumSku);
+                if (kat.indexOf('BIBIT') !== -1) {
+                  do { _nextBibitSku++; } while (_usedSkus.has(String(_nextBibitSku)));
+                  sku = String(_nextBibitSku);
+                } else {
+                  do { _nextOtherSku++; } while (_usedSkus.has(String(_nextOtherSku)));
+                  sku = String(_nextOtherSku);
+                }
                 _usedSkus.add(sku);
               }
               const unit = match ? String(match.unit || 'pcs') : (/BIBIT|ABSOLUT|CAMPUR|ALKOHOL|SOLVENT/.test(kat) ? 'ml' : 'pcs');
