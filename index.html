@@ -8219,6 +8219,12 @@
       if (!(await vsConfirm('Catat Pencadangan Barang Rusak (' + pct + '%) sebesar ' + fmtRp(payload.nominal) + ' ke akun Cadangan Barang Rusak?'))) return;
       runAction('cadBtn', 'Catat Pencadangan 3%', 'recordCadanganBarangRusak', payload, () => {
         document.getElementById('cadKet').value = '';
+        if (window.APP_DATA && window.APP_DATA.paySchedule && window.APP_DATA.paySchedule.cadanganRusak) {
+          window.APP_DATA.paySchedule.cadanganRusak.paid = true;
+          window.APP_DATA.paySchedule.cadanganRusak.paidNominal = Number(window.APP_DATA.paySchedule.cadanganRusak.paidNominal || 0) + Number(payload.nominal || 0);
+          if (typeof renderPaySchedule === 'function') try { renderPaySchedule(); } catch (_) {}
+        }
+        if (typeof window.vsHydrateFastFromSupabase_ === 'function') setTimeout(() => window.vsHydrateFastFromSupabase_(), 250);
       });
     }
 
@@ -11920,6 +11926,37 @@
       footEl.innerHTML = '';
       modal.classList.remove('hidden');
 
+      const _sbPub = localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_;
+      const _sbTok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1');
+      if (_sbPub && _sbTok && !isDemoMode_()) {
+        const _sbUrl = (localStorage.getItem('vs_sb_url_v1') || window.VS_DEFAULT_SB_URL_ || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
+        fetch(_sbUrl + '/rest/v1/general_ledger?select=entry_date,ref_no,account_code,description,debit,credit,meta,accounts(account_name)&ref_no=eq.' + encodeURIComponent(ref) + '&order=id.asc', {
+          headers: { 'apikey': _sbPub, 'Authorization': 'Bearer ' + _sbTok }
+        })
+          .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .then(data => {
+            JR_STATE.rows = (Array.isArray(data) ? data : []).map(x => ({
+              date: x.entry_date || '',
+              ref: x.ref_no || '',
+              pembeli: (x.meta && x.meta.pembeli) ? x.meta.pembeli : '',
+              akun: x.account_code || '',
+              namaAkun: (x.accounts && x.accounts.account_name) ? x.accounts.account_name : '',
+              debit: Number(x.debit || 0),
+              credit: Number(x.credit || 0),
+              ket: x.description || '',
+              rowIndex: 0
+            }));
+            renderJournalReviewView();
+          })
+          .catch(() => {
+            const cached = (typeof FULL_GL_CACHE === 'object' && FULL_GL_CACHE && Array.isArray(FULL_GL_CACHE.rows))
+              ? FULL_GL_CACHE.rows.filter(g => String(g.ref || '').trim() === String(ref || '').trim())
+              : [];
+            JR_STATE.rows = cached.map(g => Object.assign({}, g, { rowIndex: 0 }));
+            renderJournalReviewView();
+          });
+        return;
+      }
       google.script.run
         .withSuccessHandler(res => {
           JR_STATE.rows = (res && Array.isArray(res.rows)) ? res.rows : [];
@@ -19735,6 +19772,24 @@
               maulidyaInfo: _maul ? _maul.info10 : 0,
               paid: _prPaid > 0,
               paidNominal: _prPaid
+            };
+            // 3c. Sync Cadangan Barang Rusak (3%) langsung dari Supabase (_SB_TB_CACHE_)
+            const _crCadRow = window._SB_TB_CACHE_.find(x => String(x.account_code || '').trim() === '212012');
+            const _crBebRow = window._SB_TB_CACHE_.find(x => String(x.account_code || '').trim() === '510032');
+            const _crSaldo = _crCadRow ? Number(_crCadRow.ending_balance || 0) : 0;
+            const _crPaid = _crBebRow ? Math.max(0, Number(_crBebRow.total_debit || 0) - Number(_crBebRow.total_credit || 0)) : 0;
+            if (!window.APP_DATA.kpi) window.APP_DATA.kpi = {};
+            window.APP_DATA.kpi.cadanganRusak = _crSaldo;
+            const _crPctEl = document.getElementById('cadPct');
+            const _crPct = _crPctEl ? Math.max(0, Number(_crPctEl.value || 3)) : 3;
+            window.APP_DATA.paySchedule.cadanganRusak = {
+              omzet: _prOmzet,
+              pct: _crPct,
+              nominal: Math.round(_prOmzet * (_crPct / 100)),
+              bebanAkun: { kode: '510032', nama: 'BEBAN BARANG RUSAK' },
+              cadAkun: { kode: '212012', nama: 'CADANGAN BARANG RUSAK' },
+              paid: _crPaid > 0,
+              paidNominal: _crPaid
             };
             if (typeof renderPaySchedule === 'function') try { renderPaySchedule(); } catch (_) {}
           }
