@@ -21091,9 +21091,9 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
     function _getSbCfg() {
-      const url = String((window.VS_SB_URL || localStorage.getItem('vs_sb_url') || 'https://vidmqwipgspjjbhciwdw.supabase.co')).replace(/\/+$/, '');
-      const key = String(localStorage.getItem('vs_sb_key') || (typeof VS_DEFAULT_SB_PUB_KEY_ !== 'undefined' ? VS_DEFAULT_SB_PUB_KEY_ : '') || 'sb_publishable_Cs9zv2KXGssWCzLG8sTqhQ_DSceTB5w');
-      const tok = String(sessionStorage.getItem('vs_sb_token') || localStorage.getItem('vs_sb_token') || '');
+      const url = String((localStorage.getItem('vs_sb_url_v1') || window.VS_DEFAULT_SB_URL_ || window.VS_SB_URL || 'https://vidmqwipgspjjbhciwdw.supabase.co')).replace(/\/+$/, '');
+      const key = String(localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_ || 'sb_publishable_Cs9zv2KXGssWCzLG8sTqhQ_DSceTB5w');
+      const tok = String(sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '');
       return { url, key, tok, ready: !!(url && key && tok) };
     }
     async function _fetchTableAll(table, query) {
@@ -21101,7 +21101,7 @@
       if (!cfg.ready) return [];
       const headers = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
       if (typeof window.vsFetchAllSbRows_ === 'function') {
-        return await window.vsFetchAllSbRows_(cfg.url + '/rest/v1/' + table + '?' + query, headers);
+        return await window.vsFetchAllSbRows_(cfg.url + '/rest/v1/' + table + '?' + query, headers, 1000);
       }
       const res = await fetch(cfg.url + '/rest/v1/' + table + '?' + query + '&limit=5000', { headers });
       return res.ok ? await res.json() : [];
