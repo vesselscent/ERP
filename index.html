@@ -6389,12 +6389,34 @@
       document.getElementById('rvDate').value = p.date || new Date().toISOString().slice(0, 10);
       document.getElementById('rvSupplier').value = p.supplier || '';
       document.getElementById('rvMetode').value = ['SPayLater','Kredivo','SeaBank','ShopeePay'].includes(p.metode) ? p.metode : 'SPayLater';
-      document.getElementById('rvOngkir').value = Number(p.ongkir || 0);
-      document.getElementById('rvLayanan').value = Number(p.layanan || 0);
-      document.getElementById('rvDiskon').value = Number(p.diskon || 0);
+      const _ongkirVal = Number(p.ongkir || 0);
+      const _layananVal = Number(p.layanan || 0);
+      const _diskonOngkir = Math.abs(Number(p.diskonOngkir || p.diskon_ongkir || 0));
+      const _diskonVal = Math.abs(Number(p.diskon || 0)) + _diskonOngkir;
+      document.getElementById('rvOngkir').value = _ongkirVal;
+      document.getElementById('rvLayanan').value = _layananVal;
+      document.getElementById('rvDiskon').value = _diskonVal;
       RV_INVOICE_TOTAL = Number(p.totalInvoice || 0);
       document.getElementById('rvItemsBody').innerHTML = '';
-      const items = Array.isArray(p.items) && p.items.length ? p.items : [{ deskripsi: '', kategori: 'BIBIT', qty: 1, nilai: 0 }];
+      const items = (Array.isArray(p.items) && p.items.length ? p.items : [{ deskripsi: '', kategori: 'BIBIT', qty: 1, nilai: 0 }]).map(x => Object.assign({}, x));
+      // Auto-koreksi jika hasil scan AI membaca harga satuan (bukan total baris) untuk item qty > 1
+      if (RV_INVOICE_TOTAL > 0) {
+        let _sub = items.reduce((s, it) => s + Number(it.nilai || 0), 0);
+        let _gap = RV_INVOICE_TOTAL - (_sub + _ongkirVal + _layananVal - _diskonVal);
+        if (_gap > 1) {
+          items.forEach(it => {
+            const _q = Number(it.qty || 1);
+            const _n = Number(it.nilai || 0);
+            if (_q > 1 && _n > 0) {
+              const _delta = _n * (_q - 1);
+              if (Math.abs(_gap - _delta) <= 5 || _gap >= _delta - 5) {
+                it.nilai = Math.round(_n * _q);
+                _gap -= _delta;
+              }
+            }
+          });
+        }
+      }
       items.forEach(it => addRvRow(it));
       recalcRvTotal();
       checkRvInvDuplicate_();
