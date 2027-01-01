@@ -19336,20 +19336,34 @@
             ps[2].textContent = totalOrder + ' order';
           }
         }
-        // Update Performa per Owner / Mitra (#sellerBox) agar jumlah order & omzet sinkron
+        // Update Performa per Owner / Mitra (#sellerBox) langsung dari orders Supabase (termasuk hpp_total)
         const sBox = document.getElementById('sellerBox');
-        if (sBox && APP_DATA.sellerStats) {
+        if (sBox) {
           const stats = {};
-          orders.forEach(o => {
-            const nm = String(o.penjual || '').trim() || 'Lainnya';
-            if (!stats[nm]) stats[nm] = { order: 0, omzet: 0, hpp: (APP_DATA.sellerStats[nm] && Number(APP_DATA.sellerStats[nm].hpp || 0)) || 0 };
-            stats[nm].order += 1;
-            stats[nm].omzet += Number(o.totalDiterima !== undefined ? o.totalDiterima : (o.total || 0));
-          });
-          sBox.innerHTML = Object.keys(stats).sort().map(n => {
+          const rawOrds = Array.isArray(window._SB_ORDERS_CACHE_) ? window._SB_ORDERS_CACHE_ : [];
+          if (rawOrds.length) {
+            rawOrds.forEach(o => {
+              if (String(o.status || '').toUpperCase() === 'VOID') return;
+              const nm = String(o.mitra_asal || o.mitra_tujuan || 'Lainnya').trim();
+              if (!stats[nm]) stats[nm] = { order: 0, omzet: 0, hpp: 0 };
+              stats[nm].order += 1;
+              stats[nm].omzet += Number(o.total_amount || 0);
+              stats[nm].hpp += Number(o.hpp_total || 0);
+            });
+          } else {
+            orders.forEach(o => {
+              const nm = String(o.penjual || '').trim() || 'Lainnya';
+              if (!stats[nm]) stats[nm] = { order: 0, omzet: 0, hpp: (APP_DATA.sellerStats && APP_DATA.sellerStats[nm] && Number(APP_DATA.sellerStats[nm].hpp || 0)) || 0 };
+              stats[nm].order += 1;
+              stats[nm].omzet += Number(o.totalDiterima !== undefined ? o.totalDiterima : (o.total || 0));
+            });
+          }
+          APP_DATA.sellerStats = stats;
+          const keys = Object.keys(stats).sort();
+          sBox.innerHTML = keys.length ? keys.map(n => {
             const s = stats[n];
             return '<div class="flex justify-between bg-slate-50 rounded-xl p-2.5"><div><p class="font-semibold">' + escHtml(n) + '</p><p class="text-xs text-slate-500">' + s.order + ' order</p></div><div class="text-right"><p class="font-bold">' + fmtRp(s.omzet) + '</p><p class="text-xs text-emerald-700">Laba ' + fmtRp(s.omzet - s.hpp) + '</p></div></div>';
-          }).join('');
+          }).join('') : '<p class="text-xs text-slate-400">Belum ada data penjualan.</p>';
         }
       };
       window.vsMergeSbOrdersIntoAppData_ = function() {
@@ -20079,7 +20093,11 @@
         const totBeli = sbPurs
           .filter(x => String(x.status || '').toUpperCase() !== 'VOID')
           .reduce((a, x) => a + Number(x.total_amount !== undefined ? x.total_amount : (x.total || 0)), 0);
-        const alertCnt = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.alertList)) ? APP_DATA.alertList.length : '-';
+        const _invForAlert = Array.isArray(window._SB_INV_CACHE_) ? window._SB_INV_CACHE_ : [];
+        if (typeof APP_DATA !== 'undefined' && APP_DATA && !Array.isArray(APP_DATA.alertList)) {
+          APP_DATA.alertList = _invForAlert.filter(x => Number(x.stock_qty || 0) <= (String(x.category || '').toUpperCase().indexOf('BIBIT') !== -1 ? 30 : 10)).map(x => ({ kode: x.sku, nama: x.item_name || x.sku, stok: Number(x.stock_qty || 0), status: Number(x.stock_qty || 0) <= 0 ? 'KOSONG' : 'MENIPIS' }));
+        }
+        const alertCnt = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.alertList)) ? APP_DATA.alertList.length : 0;
         const susut = (typeof APP_DATA !== 'undefined' && APP_DATA && APP_DATA.assetDepTotal) ? fmtRp(APP_DATA.assetDepTotal) + '/bln' : 'Supabase';
 
         const grid = document.getElementById('kpiGrid');
@@ -20290,7 +20308,7 @@
         const headers = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
         const period = activePeriod();
         try {
-          const [invRes, ordRes, purRes, tbRes, astRes, akRes, katRes, varRes, perRes, mtrRes, tmRes, rslRes, fgRes, audRes, bghRes, fgrRes] = await Promise.all([
+          const [invRes, ordRes, purRes, tbRes, astRes, akRes, katRes, varRes, perRes, mtrRes, tmRes, rslRes, fgRes, audRes, bghRes, fgrRes, trdRes] = await Promise.all([
             fetch(cfg.url + '/rest/v1/inventory_items?select=sku,item_name,category,unit,stock_qty,avg_cost&is_active=eq.true&order=item_name.asc', { headers }),
             fetch(cfg.url + '/rest/v1/orders?select=order_no,order_date,mitra_asal,mitra_tujuan,customer_name,product_name,variant,size_ml,qty,unit_price,discount,shipping_cost,total_amount,hpp_total,status,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers }),
             fetch(cfg.url + '/rest/v1/purchases?select=purchase_no,purchase_date,supplier_name,payment_method,subtotal,discount,shipping_cost,total_amount,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers }),
@@ -20306,7 +20324,8 @@
             fetch(cfg.url + '/rest/v1/finished_goods_stock?select=sku,product_name,variant,size_ml,sticker_type,saldo,avg_hpp&order=product_name.asc', { headers }).catch(() => null),
             fetch(cfg.url + '/rest/v1/audit_logs?select=period_code,action,ref_no,actor,detail,created_at&order=id.desc&limit=100', { headers }).catch(() => null),
             fetch(cfg.url + '/rest/v1/bagi_hasil_policies?select=periode,prod_pct,ops_pct&order=periode.asc', { headers }).catch(() => null),
-            fetch(cfg.url + '/rest/v1/fg_requests?select=id,request_date,sku,product_name,qty,mitra_tujuan,status,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=300', { headers }).catch(() => null)
+            fetch(cfg.url + '/rest/v1/fg_requests?select=id,request_date,sku,product_name,qty,mitra_tujuan,status,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=300', { headers }).catch(() => null),
+            fetch(cfg.url + '/rest/v1/monthly_trends?select=*&order=period_code.asc', { headers }).catch(() => null)
           ]);
           if (invRes.ok) {
             const inv = await invRes.json();
@@ -20572,7 +20591,81 @@
             if (!Array.isArray(window.APP_DATA.recentGL)) window.APP_DATA.recentGL = [];
           }
           if (typeof window.vsReapplySbSecondaryIntoAppData_ === 'function') window.vsReapplySbSecondaryIntoAppData_();
-          if (typeof window.vsReapplySbDeepSubmenus_ === 'function') window.vsReapplySbDeepSubmenus_();
+          if (trdRes && trdRes.ok) {
+            const trdRows = await trdRes.json().catch(() => []);
+            if (Array.isArray(trdRows) && trdRows.length) {
+              if (!window.APP_DATA) window.APP_DATA = {};
+              const _pMonthOrder = { JAN:1, FEB:2, MAR:3, APR:4, MEI:5, MAY:5, JUN:6, JUL:7, AGU:8, AUG:8, SEP:9, OKT:10, OCT:10, NOV:11, DES:12, DEC:12 };
+              const _pRank = pc => {
+                const m = String(pc || '').toUpperCase().match(/^([A-Z]{3})-(\d{2})$/);
+                return m ? (Number(m[2]) * 100 + (_pMonthOrder[m[1]] || 0)) : 9999;
+              };
+              const _pLabel = pc => {
+                const m = String(pc || '').toUpperCase().match(/^([A-Z]{3})-(\d{2})$/);
+                if (!m) return String(pc || '');
+                return m[1].charAt(0) + m[1].slice(1).toLowerCase() + '-' + m[2];
+              };
+              const mapped = trdRows.slice().sort((a, b) => _pRank(a.period_code) - _pRank(b.period_code)).map(t => ({
+                periodCode: String(t.period_code || '').toUpperCase(),
+                periode: _pLabel(t.period_code),
+                penjualan: Number(t.penjualan || 0),
+                hpp: Number(t.hpp || 0),
+                labaKotor: Number(t.laba_kotor || 0),
+                marginPct: Number(t.margin_kotor_pct || 0) <= 1 ? Number(t.margin_kotor_pct || 0) * 100 : Number(t.margin_kotor_pct || 0),
+                bebanOps: Number(t.beban_operasional || 0),
+                pendLuar: Number(t.pendapatan_lain || 0),
+                bebanLain: Number(t.beban_lain || 0),
+                labaBersih: Number(t.laba_bersih || 0),
+                kasSetara: Number(t.kas_setara_kas || 0),
+                shopeePay: Number(t.kas_ewallet || 0),
+                piutang: Number(t.piutang_usaha || 0),
+                persediaan: Number(t.persediaan || 0),
+                totalAset: Number(t.total_aset || 0),
+                modal: Number(t.modal_usaha || 0),
+                labaDitahan: Number(t.laba_ditahan || 0),
+                noviOmzet: Number(t.omzet_novi || 0),
+                maulidyaOmzet: Number(t.omzet_maulidya || 0),
+                noviBagiHasil: Number(t.bagi_hasil_novi || 0),
+                maulidyaBagiHasil: Number(t.bagi_hasil_maulidya || 0),
+                isLive: String(t.period_code || '').toUpperCase() === period
+              }));
+              const k = window.APP_DATA.kpi || {};
+              const sMap = window.APP_DATA.sellerStats || {};
+              const sellerOmzet = {};
+              Object.keys(sMap).forEach(sn => { sellerOmzet[sn] = Number(sMap[sn].omzet || 0); });
+              const liveRow = {
+                periodCode: period,
+                periode: _pLabel(period),
+                penjualan: Number(k.penjualan || 0),
+                hpp: Number(k.hpp || 0),
+                labaKotor: Number(k.labaKotor || 0),
+                marginPct: Number(k.penjualan || 0) > 0 ? (Number(k.labaKotor || 0) / Number(k.penjualan || 0)) * 100 : 0,
+                bebanOps: Number(k.beban || 0),
+                pendLuar: 0,
+                bebanLain: 0,
+                labaBersih: Number(k.labaBersih || 0),
+                kasSetara: Number(k.shopeePay || 0) + Number(k.seaBank || 0) + Number(k.piutang || 0),
+                shopeePay: Number(k.shopeePay || 0) + Number(k.seaBank || 0),
+                piutang: Number(k.piutang || 0),
+                persediaan: Number(k.persediaan || 0),
+                totalAset: Number(k.shopeePay || 0) + Number(k.seaBank || 0) + Number(k.piutang || 0) + Number(k.persediaan || 0) + Number(k.alatPerlengkapan || 0),
+                modal: 0,
+                labaDitahan: 0,
+                sellerOmzet: sellerOmzet,
+                noviOmzet: Number((Object.keys(sellerOmzet).find(x => /NOVI/i.test(x)) ? sellerOmzet[Object.keys(sellerOmzet).find(x => /NOVI/i.test(x))] : 0)),
+                maulidyaOmzet: Number((Object.keys(sellerOmzet).find(x => /MAUL/i.test(x)) ? sellerOmzet[Object.keys(sellerOmzet).find(x => /MAUL/i.test(x))] : 0)),
+                noviBagiHasil: 0,
+                maulidyaBagiHasil: 0,
+                isLive: true
+              };
+              const liveIdx = mapped.findIndex(r => r.periodCode === period);
+              if (liveIdx >= 0) mapped[liveIdx] = Object.assign(mapped[liveIdx], liveRow);
+              else if (Number(liveRow.penjualan || 0) > 0 || Number(liveRow.persediaan || 0) > 0) mapped.push(liveRow);
+              window.APP_DATA.trendData = mapped;
+              if (typeof renderTrend === 'function') try { renderTrend(); } catch (_) {}
+            }
+          }
+                    if (typeof window.vsReapplySbDeepSubmenus_ === 'function') window.vsReapplySbDeepSubmenus_();
           // Sembunyikan spinner "Memuat data..." / "Memproses..." segera setelah data Supabase tampil
           if (typeof setInitialLoading_ === 'function') setInitialLoading_(false);
           if (typeof _vsRpcCount !== 'undefined') { _vsRpcCount = 0; }
