@@ -2862,7 +2862,8 @@
             <div id="fgReqSellBar" class="hidden flex flex-wrap items-center justify-between gap-2 bg-white border border-emerald-300 rounded-xl px-3 py-2 text-xs">
               <div class="flex flex-wrap items-center gap-2">
                 <span id="fgReqSellCount" class="font-bold text-emerald-700">0 item dipilih</span>
-                <select id="fgReqPayMethod" class="border rounded-lg px-2 py-1 text-xs bg-white">
+                <input type="date" id="fgReqSellDate" class="border rounded-lg px-2 py-1 text-xs bg-white" title="Tanggal Jual" />
+                      <select id="fgReqPayMethod" class="border rounded-lg px-2 py-1 text-xs bg-white">
                   <option value="BELUM BAYAR">BELUM BAYAR</option>
                   <option value="TRANSFER">TRANSFER</option>
                   <option value="CASH">CASH</option>
@@ -13061,6 +13062,7 @@
       const cnt = document.getElementById('fgReqSellCount');
       const ids = Object.keys(FG_REQ_SELECTED);
       if (bar) bar.classList.toggle('hidden', !ids.length);
+      const _sdEl = document.getElementById('fgReqSellDate'); if (_sdEl && !_sdEl.value && typeof todayISO === 'function') _sdEl.value = todayISO();
       if (cnt) cnt.textContent = ids.length + ' aroma siap dijual dipilih';
     }
 
@@ -13089,7 +13091,8 @@
       }
       const pay = String((document.getElementById('fgReqPayMethod') || {}).value || 'BELUM BAYAR');
       const isRes = Boolean((document.getElementById('fgReqIsReseller') || {}).checked);
-      runAction(null, '', 'sellFgRequests', { date: todayISO(), pembayaran: pay, isReseller: isRes, items: [buildFgSellItem_(reqId, buyer)] }, () => {
+      const _sDate = String((document.getElementById('fgReqSellDate') || {}).value || todayISO()).trim() || todayISO();
+      runAction(null, '', 'sellFgRequests', { date: _sDate, pembayaran: pay, isReseller: isRes, items: [buildFgSellItem_(reqId, buyer)] }, () => {
         delete FG_REQ_SELECTED[reqId];
         delete FG_REQ_BUYERS[reqId];
         renderFinishedGoods();
@@ -13111,7 +13114,8 @@
       }
       const pay = String((document.getElementById('fgReqPayMethod') || {}).value || 'BELUM BAYAR');
       const isRes = Boolean((document.getElementById('fgReqIsReseller') || {}).checked);
-      runAction('fgReqSellBulkBtn', 'Proses Terjual', 'sellFgRequests', { date: todayISO(), pembayaran: pay, isReseller: isRes, items: items }, () => {
+      const _sDate = String((document.getElementById('fgReqSellDate') || {}).value || todayISO()).trim() || todayISO();
+      runAction('fgReqSellBulkBtn', 'Proses Terjual', 'sellFgRequests', { date: _sDate, pembayaran: pay, isReseller: isRes, items: items }, () => {
         clearFgReqSelection();
         items.forEach(it => delete FG_REQ_BUYERS[it.reqId]);
         renderFinishedGoods();
