@@ -7730,6 +7730,11 @@
         if (typeof window.vsHydrateFastFromSupabase_ === 'function') window.vsHydrateFastFromSupabase_();
         return;
       }
+      if (!savedDemo) {
+        // Supabase-primary: jangan pernah tarik getBootstrapData() dari Google Sheets saat startup
+        setInitialLoading_(false);
+        return;
+      }
       setInitialLoading_(true);
       if (typeof google !== 'undefined' && google.script && google.script.run) {
         google.script.run
@@ -13621,7 +13626,7 @@
           showToast('Selamat datang, ' + userObj.nama + ' (' + _rLbl + ')! Memuat data...', false);
           if (typeof setInitialLoading_ === 'function') setInitialLoading_(true);
         }
-        if (!_sbLoginOn && typeof google !== 'undefined' && google.script && google.script.run) {
+        if (userObj.isDemo && typeof google !== 'undefined' && google.script && google.script.run) {
           google.script.run
             .withSuccessHandler(d => { if (typeof setInitialLoading_ === 'function') setInitialLoading_(false); if (d && typeof renderData === 'function') renderData(d); })
             .withFailureHandler(() => { if (typeof setInitialLoading_ === 'function') setInitialLoading_(false); })[userObj.isDemo ? 'getDemoBootstrapData' : 'getBootstrapData']();
