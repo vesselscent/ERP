@@ -20925,8 +20925,14 @@
               if (typeof renderTaxRecapPanel === 'function') try { renderTaxRecapPanel(); } catch (_) {}
               // 8. Sync Jadwal Bagi Hasil dari monthly_trends + status LUNAS live dari general_ledger
               if (!window.APP_DATA.paySchedule) window.APP_DATA.paySchedule = {};
-              const _bghGlRes = await sbFetchJson('/rest/v1/general_ledger?select=description,period_code&source_module=eq.BAGI_HASIL&debit=gt.0').catch(() => null);
-              const _bghGlDescs = ((_bghGlRes && Array.isArray(_bghGlRes.data)) ? _bghGlRes.data : []).map(g => String(g.description || '').toUpperCase());
+              let _bghGlDescs = [];
+              try {
+                const _bghGlRes = await fetch(cfg.url + '/rest/v1/general_ledger?select=description,period_code&source_module=eq.BAGI_HASIL&debit=gt.0', { headers }).catch(() => null);
+                if (_bghGlRes && _bghGlRes.ok) {
+                  const _bghGlArr = await _bghGlRes.json();
+                  if (Array.isArray(_bghGlArr)) _bghGlDescs = _bghGlArr.map(g => String(g.description || '').toUpperCase());
+                }
+              } catch (_) {}
               const _isBghPaidLive = (pCode, who) => {
                 const pk = String(pCode || '').toUpperCase();
                 const wk = String(who || '').toUpperCase();
