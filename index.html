@@ -19637,8 +19637,8 @@
               const st = String(p.status || '').toUpperCase();
               const mt = String(p.payment_method || '').toUpperCase();
               const nt = String(p.notes || '').toUpperCase();
-              if (st === 'VOID' || st === 'LUNAS' || st === 'PAID') return;
-              if (!/SPAY|HUTANG|KREDIT|BELUM|PAYLATER/.test(mt + ' ' + st + ' ' + nt)) return;
+              if (/VOID|LUNAS|PAID/.test(st) || /LUNAS|PAID/.test(mt)) return;
+              if (!/SPAY|HUTANG|KREDIV|KREDIT|BELUM|PAYLATER/.test(mt + ' ' + st + ' ' + nt)) return;
               const umur = dayDiff(p.purchase_date);
               const iso = String(p.purchase_date || '').slice(0, 10);
               const dp = iso.split('-');
@@ -19655,7 +19655,13 @@
             });
             if (ap.length || !Array.isArray(window.APP_DATA.hutangList)) {
               window.APP_DATA.hutangList = ap;
-              const totH = ap.reduce((s, x) => s + Number(x.total || 0), 0);
+              let totH = ap.reduce((s, x) => s + Number(x.total || 0), 0);
+              if (totH === 0 && Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length) {
+                window._SB_TB_CACHE_.forEach(x => {
+                  const cc = String(x.account_code || '').trim();
+                  if (cc === '212009' || cc === '212010') totH += Math.max(0, Number(x.ending_balance || 0));
+                });
+              }
               const ovItemsH = ap.filter(x => x.isOverdue30);
               const ovH = ovItemsH.length;
               const ovHTot = ovItemsH.reduce((s, x) => s + Number(x.total || 0), 0);
@@ -20447,9 +20453,16 @@
               window.APP_DATA.nextAssetCode = _amx + 1;
             }
             if (Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length) {
-              window.APP_DATA.tbRows = window._SB_TB_CACHE_;
-              window.APP_DATA.lrRows = window._SB_TB_CACHE_.filter(r => ['PENDAPATAN','HPP','BEBAN','LAINNYA'].indexOf(String(r.category || '').toUpperCase()) !== -1);
-              window.APP_DATA.neracaRows = window._SB_TB_CACHE_.filter(r => ['ASET','KEWAJIBAN','EKUITAS'].indexOf(String(r.category || '').toUpperCase()) !== -1);
+              window.APP_DATA.tbRows = window._SB_TB_CACHE_.map(r => ({
+                akun: String(r.account_code || '').trim(),
+                nama: String(r.account_name || '').trim(),
+                kategori: String(r.category || '').trim(),
+                normal: String(r.normal_balance || 'D').trim(),
+                awal: Number(r.saldo_awal || 0),
+                debit: Number(r.total_debit || 0),
+                credit: Number(r.total_credit || 0),
+                akhir: Number(r.ending_balance || 0)
+              }));
               const _salesRow = window._SB_TB_CACHE_.find(r => String(r.account_code || '').trim() === '300000');
               if (_salesRow) window.APP_DATA.ytdOmzet = Number(_salesRow.ending_balance || 0);
             }
