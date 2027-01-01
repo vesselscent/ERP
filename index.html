@@ -4391,7 +4391,22 @@
     }
     function todayISO() {
       const d = new Date();
-      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const raw = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const pLbl = String(window._ACTIVE_PERIOD_LABEL_ || '').trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+      const m = pLbl.match(/^([A-Z]{3})-(\d{2})$/);
+      if (m) {
+        const ms = { JAN:1, FEB:2, MAR:3, APR:4, MEI:5, MAY:5, JUN:6, JUL:7, AGU:8, AUG:8, SEP:9, OKT:10, OCT:10, NOV:11, DES:12, DEC:12 };
+        const mo = ms[m[1]];
+        if (mo) {
+          const yr = 2000 + Number(m[2]);
+          const minD = yr + '-' + String(mo).padStart(2, '0') + '-01';
+          const last = new Date(yr, mo, 0).getDate();
+          const maxD = yr + '-' + String(mo).padStart(2, '0') + '-' + String(last).padStart(2, '0');
+          if (raw > maxD) return maxD;
+          if (raw < minD) return minD;
+        }
+      }
+      return raw;
     }
     function initDates() {
       ['orderDate', 'purDate', 'adjDate', 'opnDate', 'finDate', 'finInDate', 'juDate', 'closeDate', 'astDepDate', 'astNewDate', 'pelDate', 'bayarDate', 'prDate', 'bghDate', 'cadDate'].forEach(id => {
@@ -10342,9 +10357,9 @@
       if (!item) return showToast('Pilih item terlebih dahulu.', true);
       const btn = document.getElementById('scLoadBtn');
       if (btn) { btn.disabled = true; btn.textContent = 'Memuat...'; }
-      const _sbKey = localStorage.getItem('vs_sb_pub_v1') || '';
+      const _sbKey = localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_ || '';
       const _sbTok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
-      const _sbUrl = (localStorage.getItem('vs_sb_url_v1') || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
+      const _sbUrl = (localStorage.getItem('vs_sb_url_v1') || window.VS_DEFAULT_SB_URL_ || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
       if (_sbKey && _sbTok && (typeof isDemoMode_ !== 'function' || !isDemoMode_())) {
         const keyNorm = String(item || '').trim().toUpperCase();
         const sbInv = Array.isArray(window._SB_INV_CACHE_) ? window._SB_INV_CACHE_ : [];
@@ -11930,7 +11945,7 @@
       const _sbTok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1');
       if (_sbPub && _sbTok && !isDemoMode_()) {
         const _sbUrl = (localStorage.getItem('vs_sb_url_v1') || window.VS_DEFAULT_SB_URL_ || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
-        fetch(_sbUrl + '/rest/v1/general_ledger?select=entry_date,ref_no,account_code,description,debit,credit,meta,accounts(account_name)&ref_no=eq.' + encodeURIComponent(ref) + '&order=id.asc', {
+        fetch(_sbUrl + '/rest/v1/general_ledger?select=id,entry_date,ref_no,account_code,description,debit,credit,meta,accounts(account_name)&ref_no=eq.' + encodeURIComponent(ref) + '&order=id.asc', {
           headers: { 'apikey': _sbPub, 'Authorization': 'Bearer ' + _sbTok }
         })
           .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
@@ -11944,7 +11959,8 @@
               debit: Number(x.debit || 0),
               credit: Number(x.credit || 0),
               ket: x.description || '',
-              rowIndex: 0
+              id: Number(x.id || 0),
+              rowIndex: Number(x.id || 0)
             }));
             renderJournalReviewView();
           })
@@ -14219,6 +14235,7 @@
       const map = {};
       let totOmzet = 0, totHpp = 0, totQty = 0;
       orders.forEach(o => {
+        if (String(o.status || '').toUpperCase() === 'VOID') return;
         const aroma = String(o.deskripsi || o.aroma || '').trim().toUpperCase();
         if (!aroma) return;
         const qty = Math.max(0, Number(o.qty || 1));
@@ -19315,6 +19332,7 @@
           ongkir: ongkir,
           total: tot,
           totalDiterima: tot,
+          hpp: Number(o.hpp_total || 0),
           pembayaran: (tot > 0 ? 'BELUM BAYAR' : 'BONUS'),
           catatan: String(o.notes || ''),
           status: st === 'PRODUKSI' ? 'ANTRIAN' : st,
@@ -19327,6 +19345,10 @@
         const totalOrder = orders.length;
         const totalSales = orders.reduce((s, o) => s + Number(o.totalDiterima !== undefined ? o.totalDiterima : (o.total || 0)), 0);
         // Update kartu Penjualan di #kpiGrid agar selalu sinkron dengan Daftar Penjualan
+        const _ptEl = document.getElementById('purTotalText');
+        if (_ptEl) _ptEl.textContent = fmtRp(totBeli);
+        const _pdEl = document.getElementById('purDiskonText');
+        if (_pdEl) _pdEl.textContent = fmtRp(diskBeli);
         const grid = document.getElementById('kpiGrid');
         if (grid && grid.children && grid.children.length > 0) {
           const card = grid.children[0];
@@ -19835,9 +19857,11 @@
               netOperasi: netTot,
               netInvestasi: 0,
               netPendanaan: 0,
+              netChange: netTot,
               operasi: opDetails,
               investasi: [],
-              pendanaan: []
+              pendanaan: [],
+              details: { operasi: opDetails, investasi: [], pendanaan: [] }
             };
             if (typeof renderCashFlowPanel === 'function') try { renderCashFlowPanel(); } catch (_) {}
           }
@@ -20116,6 +20140,12 @@
         const kasBox = document.getElementById('kasBox');
         if (kasBox) {
           const varTb = Math.round((sumD - sumC) * 100) / 100;
+          ['topBalanceBadge', 'balBadge', 'statusBadge'].forEach(bid => {
+            const bel = document.getElementById(bid);
+            if (!bel) return;
+            const _ok = Math.abs(varTb) < 0.05;
+            bel.textContent = _ok ? 'SEIMBANG' : 'SELISIH';
+          });
           kasBox.innerHTML = [['Selisih TB (DB)', fmtRp(varTb)], ['Selisih GL (DB)', fmtRp(varTb)], ['Sumber Data', 'Supabase Live']]
             .map(r => '<div class="flex justify-between py-1.5 border-b last:border-0"><span class="text-slate-600">' + r[0] + '</span><b>' + r[1] + '</b></div>').join('');
         }
@@ -20125,7 +20155,7 @@
             penjualan: pjl, hpp: hpp, labaKotor: lk, beban: bbn, labaBersih: lb,
             totalPembelian: totBeli, diskonPembelian: diskBeli,
             shopeePay: shopee, seaBank: seabank, piutang: piutang,
-            spayLater: spay, persediaan: persediaan, alatPerlengkapan: alat
+            spayLater: spay, kredivo: Number(byCode['212009'] || 0), piutangPengurus: Number(byCode['112030'] || 0), cadanganRusak: Number(byCode['212012'] || 0), persediaan: persediaan, alatPerlengkapan: alat
           });
           const _curP = (typeof activePeriod === 'function') ? activePeriod() : 'DES-26';
           if (Array.isArray(APP_DATA.trendData) && APP_DATA.trendData.length) {
@@ -20389,6 +20419,23 @@
                   };
                 });
               }
+              window.APP_DATA.bibitList = (window.APP_DATA.allStock || []).filter(s => String(s.kategori || '').toUpperCase().indexOf('BIBIT') !== -1);
+              const _opnTb = document.getElementById('opnameTableBody');
+              if (_opnTb && Array.isArray(window.APP_DATA.allStock)) {
+                _opnTb.innerHTML = window.APP_DATA.allStock.map(i =>
+                  '<tr class="opn-row" data-nama="' + esc(i.nama) + '" data-sistem="' + i.stok + '">' +
+                  '<td class="py-1.5 pr-2 font-medium">' + esc(i.nama) + ' <span class="text-slate-400">(' + esc(i.kategori) + ')</span></td>' +
+                  '<td class="py-1.5 pr-2 text-right whitespace-nowrap">' + i.stok + '</td>' +
+                  '<td class="py-1.5 pr-2 text-right"><input type="number" step="0.01" class="opn-fisik w-24 border rounded px-1.5 py-1 text-right text-xs" placeholder="' + i.stok + '" oninput="updateOpnameSelisih(this.closest(\'tr\'))" /></td>' +
+                  '<td class="opn-selisih py-1.5 text-right font-bold text-indigo-700 whitespace-nowrap"></td></tr>'
+                ).join('');
+                if (typeof filterOpnameRows === 'function' && (document.getElementById('opnSearch') || {}).value) filterOpnameRows();
+              }
+              const _scSel = document.getElementById('scItemSelect');
+              if (_scSel && _scSel.options.length <= 1 && Array.isArray(window.APP_DATA.allStock)) {
+                _scSel.innerHTML = '<option value="">-- Pilih Item --</option>' + window.APP_DATA.allStock.map(i => '<option value="' + esc(i.nama) + '">' + esc(i.kode) + ' — ' + esc(i.nama) + '</option>').join('');
+              }
+              if (typeof renderAromaCatalog === 'function') try { renderAromaCatalog(); } catch (_) {}
               if (typeof renderCriticalStockAlert === 'function') try { renderCriticalStockAlert(); } catch (_) {}
               if (typeof renderStockTable === 'function') try { renderStockTable(); } catch (_) {}
             }
@@ -20663,6 +20710,47 @@
               else if (Number(liveRow.penjualan || 0) > 0 || Number(liveRow.persediaan || 0) > 0) mapped.push(liveRow);
               window.APP_DATA.trendData = mapped;
               if (typeof renderTrend === 'function') try { renderTrend(); } catch (_) {}
+              // 14. Sync Tax Recap (PPh Final 0,5%) dari monthly_trends
+              let _kum = 0, _totPph = 0;
+              const _taxRows = mapped.map(r => {
+                const omz = Number(r.penjualan || 0);
+                _kum += omz;
+                const pph = Math.round(omz * 0.005);
+                _totPph += pph;
+                return { periode: r.periode, omzet: omz, kumulatif: _kum, dpp: omz, pph: pph, jatuhTempo: '15 bln berikutnya', status: r.isLive ? 'TERUTANG' : 'TERCATAT', ntpn: '', kodeBilling: '', tglBayar: '' };
+              });
+              window.APP_DATA.taxRecap = { totalOmzet: _kum, totalPph: _totPph, totalPaid: 0, batasPkpPct: (_kum / 4800000000) * 100, rows: _taxRows };
+              if (typeof renderTaxRecapPanel === 'function') try { renderTaxRecapPanel(); } catch (_) {}
+              // 8. Sync Jadwal Bagi Hasil dari monthly_trends
+              if (!window.APP_DATA.paySchedule) window.APP_DATA.paySchedule = {};
+              const _bghRows = mapped.map(r => {
+                const lb = Number(r.labaBersih || 0);
+                const novOmz = Number(r.noviOmzet || 0);
+                const maulOmz = Number(r.maulidyaOmzet || 0);
+                const totOmz = novOmz + maulOmz || Number(r.penjualan || 0);
+                const jasaProd = Math.round(Math.max(0, lb) * 0.05);
+                const opsDit = Math.round(Math.max(0, lb) * 0.10);
+                const netShare = Math.max(0, lb - jasaProd - opsDit);
+                const novSh = totOmz > 0 ? Math.round(netShare * (novOmz / totOmz)) : 0;
+                const maulSh = totOmz > 0 ? Math.round(netShare * (maulOmz / totOmz)) : 0;
+                return {
+                  periode: r.periode,
+                  jatuhTempo: '+3 Bulan',
+                  omzet: Number(r.penjualan || 0),
+                  labaBersih: lb,
+                  isDueNow: false,
+                  isPastDue: false,
+                  jasaProduksi: { pct: 5, nominal: jasaProd, paid: false },
+                  opsDitahan: { pct: 10, nominal: opsDit },
+                  sellers: [
+                    { nama: 'Novi', omzet: novOmz, nominal: novSh, paid: Number(r.noviBagiHasil || 0) > 0 },
+                    { nama: 'Maulidya', omzet: maulOmz, nominal: maulSh, paid: Number(r.maulidyaBagiHasil || 0) > 0 }
+                  ]
+                };
+              });
+              window.APP_DATA.paySchedule.bagiHasil = _bghRows;
+              window.APP_DATA.paySchedule.sellers = ['Novi', 'Maulidya'];
+              if (typeof renderBghTable === 'function') try { renderBghTable(); } catch (_) {}
             }
           }
                     if (typeof window.vsReapplySbDeepSubmenus_ === 'function') window.vsReapplySbDeepSubmenus_();
