@@ -19724,10 +19724,11 @@
           const n = parseInt(String(raw.order_no || '').replace(/[^0-9]/g, ''), 10) || 0;
           if (!n) return;
           const hppPosted = Number(raw.hpp_total || 0) > 0;
+          const isExplicitQueue = (st === 'PRODUKSI' || st === 'ANTRIAN' || st === 'OPEN' || st === 'PENDING' || st === 'BELUM PRODUKSI');
           if (/ANTAR|KIRIM|SHIP|DELIV/.test(st) || /SUDAH\s*DIANTAR/.test(nt)) { _sSet.add(n); _pSet.add(n); }
-          else if (/SELESAI|DONE|COMPLETE/.test(st) || hppPosted) {
+          else if (!isExplicitQueue && (/SELESAI|DONE|COMPLETE/.test(st) || hppPosted)) {
             _pSet.add(n);
-            if (hppPosted && st !== 'SELESAI PRODUKSI' && st !== 'PRODUKSI' && st !== 'ANTRIAN') { _sSet.add(n); }
+            if (hppPosted && st !== 'SELESAI PRODUKSI') { _sSet.add(n); }
           }
         });
         APP_DATA.prodDoneNos = Array.from(_pSet);
