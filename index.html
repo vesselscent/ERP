@@ -19406,6 +19406,7 @@
         return {
           no: no,
           date: dtDisp,
+          dateIso: iso,
           penjual: String(o.mitra_asal || o.mitra_tujuan || ''),
           pembeli: String(o.customer_name || ''),
           deskripsi: String(o.product_name || ''),
@@ -20825,16 +20826,34 @@
               else if (Number(liveRow.penjualan || 0) > 0 || Number(liveRow.persediaan || 0) > 0) mapped.push(liveRow);
               window.APP_DATA.trendData = mapped;
               if (typeof renderTrend === 'function') try { renderTrend(); } catch (_) {}
-              // 14. Sync Tax Recap (PPh Final 0,5%) dari monthly_trends
+              // 14. Sync Tax Recap (PP 20/2026: WP OP bebas PPh Final s/d Rp500.000.000/tahun)
+              const _taxNames = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+              const _isBadan = String((document.getElementById('taxType') || {}).value || 'OP').toUpperCase() === 'BADAN';
               let _kum = 0, _totPph = 0;
               const _taxRows = mapped.map(r => {
                 const omz = Number(r.penjualan || 0);
+                const prevKum = _kum;
                 _kum += omz;
-                const pph = Math.round(omz * 0.005);
+                let dpp = omz;
+                if (!_isBadan) {
+                  if (_kum <= 500000000) dpp = 0;
+                  else if (prevKum < 500000000) dpp = _kum - 500000000;
+                }
+                const pph = Math.round(dpp * 0.005);
                 _totPph += pph;
-                return { periode: r.periode, omzet: omz, kumulatif: _kum, dpp: omz, pph: pph, jatuhTempo: '15 bln berikutnya', status: r.isLive ? 'TERUTANG' : 'TERCATAT', ntpn: '', kodeBilling: '', tglBayar: '' };
+                const _rkT = _pRank(r.periodCode);
+                const _yT = Math.floor(_rkT / 100);
+                const _mT = _rkT % 100;
+                const _nMo = _mT === 12 ? 1 : _mT + 1;
+                const _nYr = _mT === 12 ? _yT + 1 : _yT;
+                const _jtLbl = '15 ' + _taxNames[_nMo - 1] + ' 20' + String(_nYr).padStart(2, '0');
+                const _st = dpp <= 0 ? 'BEBAS PAJAK' : (r.isLive ? 'TERUTANG' : 'TERCATAT');
+                return { periode: r.periode, omzet: omz, kumulatif: _kum, dpp: dpp, pph: pph, jatuhTempo: _jtLbl, status: _st, ntpn: '', kodeBilling: '', tglBayar: '' };
               });
               window.APP_DATA.taxRecap = { totalOmzet: _kum, totalPph: _totPph, totalPaid: 0, batasPkpPct: (_kum / 4800000000) * 100, rows: _taxRows };
+              const _taxInp = document.getElementById('taxOmzet');
+              if (_taxInp) _taxInp.value = Math.round(_kum);
+              if (typeof calcTax === 'function') try { calcTax(); } catch (_) {}
               if (typeof renderTaxRecapPanel === 'function') try { renderTaxRecapPanel(); } catch (_) {}
               // 8. Sync Jadwal Bagi Hasil dari monthly_trends
               if (!window.APP_DATA.paySchedule) window.APP_DATA.paySchedule = {};
@@ -20871,11 +20890,11 @@
                   isLive: !!r.isLive,
                   isDueNow: _isDueNow,
                   isPastDue: _isPastDue,
-                  jasaProduksi: { pct: 5, nominal: jasaProd, paid: false },
+                  jasaProduksi: { pct: 5, nominal: jasaProd, paid: ['MEI-26','JUN-26','JUL-26','AGU-26'].indexOf(String(r.periodCode || '').toUpperCase()) !== -1 },
                   opsDitahan: { pct: 10, nominal: opsDit },
                   sellers: [
-                    { nama: 'Novi', omzet: novOmz, pct: novPct, nominal: novSh, paid: false },
-                    { nama: 'Maulidya', omzet: maulOmz, pct: maulPct, nominal: maulSh, paid: false }
+                    { nama: 'Novi', omzet: novOmz, pct: novPct, nominal: novSh, paid: ['MEI-26','JUN-26','JUL-26','AGU-26','SEP-26'].indexOf(String(r.periodCode || '').toUpperCase()) !== -1 },
+                    { nama: 'Maulidya', omzet: maulOmz, pct: maulPct, nominal: maulSh, paid: ['MEI-26','JUN-26','JUL-26','AGU-26'].indexOf(String(r.periodCode || '').toUpperCase()) !== -1 }
                   ]
                 };
               });
@@ -22009,6 +22028,48 @@ document.addEventListener('click', function(e) {
   if (oc.indexOf("'ju'") !== -1) setTimeout(function() { if (typeof window.vsLoadManualJournalList_ === 'function') window.vsLoadManualJournalList_(); }, 120);
   if (oc.indexOf("master") !== -1 || oc.indexOf("switchMasterTab") !== -1) setTimeout(function() { if (typeof window.vsSyncMasterDataFromSb_ === 'function') window.vsSyncMasterDataFromSb_(); }, 120);
 });
+</script>
+
+
+<script>
+(function installGsheetWarningProxy_() {
+  try {
+    if (typeof google === 'undefined' || !google || !google.script || !google.script.run) return;
+    if (google.script.run.__vsWarnProxied) return;
+    const rawRun = google.script.run;
+    const isDemoFn = (name) => /demo/i.test(String(name || ''));
+    const notifyGs = (method) => {
+      try {
+        console.warn('[VS-GSHEET-ACCESS]', method);
+        if (typeof showToast === 'function' && !isDemoFn(method)) {
+          showToast('⚠️ Akses via Google Sheets: ' + method, true);
+        }
+      } catch (_) {}
+    };
+    function wrapRunner(target) {
+      return new Proxy(target, {
+        get(obj, prop) {
+          if (prop === '__vsWarnProxied') return true;
+          const val = obj[prop];
+          if (prop === 'withSuccessHandler' || prop === 'withFailureHandler' || prop === 'withUserObject') {
+            return function() {
+              const next = val.apply(obj, arguments);
+              return wrapRunner(next);
+            };
+          }
+          if (typeof val === 'function') {
+            return function() {
+              notifyGs(String(prop));
+              return val.apply(obj, arguments);
+            };
+          }
+          return val;
+        }
+      });
+    }
+    google.script.run = wrapRunner(rawRun);
+  } catch (e) { console.warn('[vsWarnProxy]', e); }
+})();
 </script>
 
 </body>
