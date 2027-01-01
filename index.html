@@ -20417,8 +20417,9 @@
           supplier: String(p.supplier_name || ''),
           metode: String(p.payment_method || ''),
           deskripsi: String(p.notes || p.supplier_name || p.purchase_no || ''),
-          kategori: 'SUPABASE',
-          qty: '-',
+          kategori: String(p.category || 'PEMBELIAN'),
+          qty: (p.qty !== undefined && p.qty !== null && p.qty !== '') ? p.qty : '-',
+          diskon: Number(p.discount || 0),
           total: Number(p.total_amount || 0)
         };
       }
@@ -22278,7 +22279,7 @@
                 shipping_cost: ongkir + layanan,
                 total_amount: total,
                 payment_method: metode,
-                notes: 'Input Otomatis (' + validItems.length + ' item)'
+                notes: pItems.map(x => x.item_name + ' (' + x.qty + ' ' + (x.unit || 'pcs') + ')').join(', ')
               },
               p_items: pItems,
               p_gl_lines: gl,
