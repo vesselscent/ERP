@@ -22336,6 +22336,113 @@
             return { ok: true, message: 'Pembelian tersimpan ke Supabase • ' + String((r.data && r.data.purchase_no) || inv || 'OK') + ' (' + validItems.length + ' item, ' + r.ms + ' ms).', rpc: r.data };
           }
 
+          case 'sellFgRequests': {
+            const items = Array.isArray(pl.items) ? pl.items : [];
+            if (!items.length) throw new Error('Pilih minimal 1 aroma stok jadi untuk dijual.');
+            const pay = String(pl.pembayaran || 'BELUM BAYAR').trim();
+            const payUp = pay.toUpperCase();
+            const isUnpaid = /BELUM\s*BAYAR|PIUTANG|UNPAID/.test(payUp);
+            const isRes = Boolean(pl.isReseller);
+            const dateVal = String(pl.date || new Date().toISOString().slice(0, 10)).trim();
+            const _mNames = ['JAN','FEB','MAR','APR','MEI','JUN','JUL','AGU','SEP','OKT','NOV','DES'];
+            const _dM = dateVal.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            const _pCode = _dM ? (_mNames[Math.max(0, Math.min(11, Number(_dM[2]) - 1))] + '-' + _dM[1].slice(2)) : p;
+            const debitAcc = isUnpaid ? '112021' : (/SEABANK|SEA\s*BANK/.test(payUp) ? '112001' : '112010');
+            const _fgPrice = (cons, ml) => {
+              const _ml = Number(ml || 30);
+              const _isM = String(cons || '').toUpperCase().indexOf('MURNI') !== -1;
+              const _vars = Array.isArray(window._SB_VARIANTS_CACHE_) ? window._SB_VARIANTS_CACHE_ : [];
+              const _vh = _vars.find(v => Number(v.ml || 0) === _ml);
+              if (_vh) return Number(_isM ? (_vh.harga_murni || 0) : (_vh.harga_premium || 0));
+              const _prem = { 15: 30000, 30: 55000, 50: 85000, 60: 95000, 100: 150000 };
+              const _murn = { 15: 50000, 30: 95000, 50: 150000, 60: 175000, 100: 275000 };
+              return (_isM ? _murn[_ml] : _prem[_ml]) || 55000;
+            };
+            const postedNos = [];
+            for (const it of items) {
+              const buyer = String(it.pembeli || '').trim();
+              if (!buyer) continue;
+              const aroma = String(it.aroma || '').trim();
+              const cons = String(it.concentrate || 'PREMIUM').trim().toUpperCase();
+              const ml = Number(it.ml || 30);
+              const qty = Math.max(1, Number(it.qty || 1));
+              const seller = String(it.timPenjual || 'Novi').trim();
+              const hppUnit = Number(it.hppUnit || 0);
+              const unitPrice = _fgPrice(cons, ml);
+              const hargaKotor = unitPrice * qty;
+              const diskon = isRes ? Math.round(hargaKotor * 0.10) : 0;
+              const totalDiterima = Math.max(0, hargaKotor - diskon);
+              const noteParts = ['Stok Jadi; Stok Ready Produksi'];
+              if (it.reqId) noteParts.push('REQ-' + it.reqId);
+              if (isRes) noteParts.push('Reseller 10%');
+              noteParts.push(isUnpaid ? 'BELUM BAYAR' : ('Lunas (' + pay + ')'));
+              const gl = [
+                { account_code: debitAcc, debit: totalDiterima, credit: 0, description: 'Penjualan Stok Jadi ' + aroma + ' ' + ml + 'ml (' + seller + ')' }
+              ];
+              if (diskon > 0) gl.push({ account_code: '510031', debit: diskon, credit: 0, description: 'Diskon Reseller ' + aroma });
+              gl.push({ account_code: '300000', debit: 0, credit: hargaKotor, description: 'Penjualan Stok Jadi ' + aroma + ' ' + ml + 'ml (' + seller + ')' });
+              const r = await window.vsSbCallRpc_('post_order_atomic', {
+                p_order: {
+                  period_code: _pCode,
+                  order_no: '',
+                  order_date: dateVal,
+                  mitra_asal: seller,
+                  customer_name: buyer,
+                  product_name: aroma,
+                  variant: cons,
+                  size_ml: ml + 'ml',
+                  qty: qty,
+                  unit_price: unitPrice,
+                  discount: diskon,
+                  shipping_cost: 0,
+                  total_amount: totalDiterima,
+                  hpp_total: Math.round(hppUnit * qty * 100) / 100,
+                  status: isUnpaid ? 'BELUM BAYAR' : 'SUDAH DIANTAR',
+                  notes: noteParts.join(' | ')
+                },
+                p_bom_lines: [],
+                p_gl_lines: gl,
+                p_fg_deduct: null,
+                p_actor: act
+              });
+              const ordNo = String((r.data && r.data.order_no) || '').trim();
+              if (ordNo) postedNos.push(ordNo);
+              if (it.isDirectStock && aroma) {
+                const _fgPool = Array.isArray(window._SB_FG_CACHE_) ? window._SB_FG_CACHE_ : [];
+                const _fgHit = _fgPool.find(x =>
+                  String(x.product_name || '').trim().toUpperCase() === aroma.toUpperCase() &&
+                  String(x.variant || 'PREMIUM').trim().toUpperCase() === cons &&
+                  parseInt(String(x.size_ml || '30'), 10) === ml &&
+                  String(x.tim_penjual || 'Novi').trim().toUpperCase() === seller.toUpperCase()
+                ) || _fgPool.find(x =>
+                  String(x.product_name || '').trim().toUpperCase() === aroma.toUpperCase() &&
+                  parseInt(String(x.size_ml || '30'), 10) === ml
+                );
+                const sku = _fgHit ? String(_fgHit.sku || '').trim() : (aroma + '_' + ml).toUpperCase().replace(/\s+/g, '_');
+                await window.vsSbCallRpc_('adjust_fg_stock', {
+                  p_sku: sku,
+                  p_product_name: aroma,
+                  p_variant: cons,
+                  p_size_ml: String(ml),
+                  p_sticker_type: (_fgHit && _fgHit.sticker_type) || 'STD',
+                  p_delta_qty: -Math.abs(qty),
+                  p_avg_hpp: hppUnit,
+                  p_actor: act
+                }).catch(() => {});
+              } else if (it.reqId) {
+                await window.vsSbCallRpc_('complete_fg_request', {
+                  p_id: Number(it.reqId),
+                  p_actor: act
+                }).catch(() => {});
+              }
+            }
+            if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+            if (typeof window.vsHydrateFastFromSupabase_ === 'function') {
+              setTimeout(() => { try { window.vsHydrateFastFromSupabase_(); } catch (_) {} }, 250);
+            }
+            return { ok: true, message: postedNos.length + ' penjualan stok jadi tersimpan ke Supabase (' + postedNos.join(', ') + ').' };
+          }
+
           default:
             return null;
         }
@@ -22350,7 +22457,7 @@
           'settlePayable', 'settlePayablesBatch', 'updateOrder', 'deleteOrder',
           'submitPurchaseBatch', 'deletePurchaseRow', 'deletePurchaseRowsBatch', 'recordPayroll',
           'recordTaxPayment', 'payBagiHasil', 'recordCadanganBarangRusak',
-          'completeFgRequest', 'deleteFgRequest', 'setOrdersShippedBatch',
+          'sellFgRequests', 'completeFgRequest', 'deleteFgRequest', 'setOrdersShippedBatch',
           'completeProductionBatch', 'addFinishedGoodsStock', 'adjustFinishedGoods', 'saveMitra', 'deleteMitra', 'addTeamMember', 'deleteTeamMember', 'saveTeamBrand', 'addReseller', 'deleteReseller',
           'submitAssetPurchase', 'registerAssetFromPurchase', 'updateAssetRow', 'deleteAssetRow', 'disposeAsset', 'postAutoDepreciation',
           'saveAkun', 'deleteAkun', 'saveKategoriItem', 'deleteKategoriItem', 'saveVarian', 'deleteVarian', 'saveBagiHasilPolicy', 'togglePeriodLock'
