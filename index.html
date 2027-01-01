@@ -21198,13 +21198,13 @@
                   const _tb = Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length ? window._SB_TB_CACHE_ : ((window.APP_DATA && Array.isArray(window.APP_DATA.tbRows)) ? window.APP_DATA.tbRows : []);
                   const _r = _tb.find(x => String(x.account_code || x.akun || '').trim() === '320000');
                   const _v = _r ? Number(_r.ending_balance !== undefined ? _r.ending_balance : (_r.akhir !== undefined ? _r.akhir : (_r.saldoAkhir || 0))) : 0;
-                  return -_v;
+                  return Math.abs(_v);
                 })(),
                 labaDitahan: (() => {
                   const _tb = Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length ? window._SB_TB_CACHE_ : ((window.APP_DATA && Array.isArray(window.APP_DATA.tbRows)) ? window.APP_DATA.tbRows : []);
                   const _r = _tb.find(x => String(x.account_code || x.akun || '').trim() === '320001');
                   const _v = _r ? Number(_r.ending_balance !== undefined ? _r.ending_balance : (_r.akhir !== undefined ? _r.akhir : (_r.saldoAkhir || 0))) : 0;
-                  return -_v;
+                  return Math.abs(_v);
                 })(),
                 sellerOmzet: sellerOmzet,
                 sellerBagiHasil: sellerBagiHasil,
@@ -21286,8 +21286,8 @@
                             piutang: _pPiu,
                             persediaan: _pPers,
                             totalAset: _pSh + _pSb + _pPiu + _pPers + _pAlat,
-                            modal: -Number(_pBy['320000'] || 0),
-                            labaDitahan: -Number(_pBy['320001'] || 0),
+                            modal: Math.abs(Number(_pBy['320000'] || 0)),
+                            labaDitahan: Math.abs(Number(_pBy['320001'] || 0)),
                             sellerOmzet: _pSOmzet,
                             sellerBagiHasil: _pSBgh,
                             noviOmzet: Number(_pNovK ? _pSOmzet[_pNovK] : 0),
