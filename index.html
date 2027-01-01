@@ -21106,12 +21106,17 @@
             const inv = String(pl.inv || '').trim();
             const amt = Number(pl.amount || 0);
             if (!inv || !(amt > 0)) return null;
+            const _hList1 = (window.APP_DATA && Array.isArray(window.APP_DATA.hutangList)) ? window.APP_DATA.hutangList : [];
+            const _hMatch1 = _hList1.find(h => String(h.inv || '').trim().toUpperCase() === inv.toUpperCase());
+            const _hHint1 = String((_hMatch1 && (_hMatch1.status || _hMatch1.sumber || _hMatch1.supplier)) || pl.metodeHutang || '').toUpperCase();
+            const _apAcct1 = _hHint1.indexOf('KREDIVO') !== -1 ? '212009' : (_hHint1.indexOf('SPAY') !== -1 ? '212010' : '212011');
             const r = await window.vsSbCallRpc_('settle_receivable_or_payable', {
               p_period_code: p,
               p_kind: 'AP',
               p_ref_no: inv,
               p_amount: amt,
               p_cash_account: mapCashAccount(pl.metode),
+              p_ar_ap_account: _apAcct1,
               p_date: pl.date || new Date().toISOString().slice(0, 10),
               p_desc: 'Pelunasan Hutang ' + inv,
               p_actor: act
@@ -21123,12 +21128,18 @@
             const invs = Array.isArray(pl.invoices) ? pl.invoices : [];
             const amt = Number(pl.amount || 0);
             if (!invs.length || !(amt > 0)) return null;
+            const _hList = (window.APP_DATA && Array.isArray(window.APP_DATA.hutangList)) ? window.APP_DATA.hutangList : [];
+            const _invSet = invs.map(x => String(x || '').trim().toUpperCase());
+            const _hMatch = _hList.find(h => _invSet.indexOf(String(h.inv || '').trim().toUpperCase()) !== -1);
+            const _hHint = String((_hMatch && (_hMatch.status || _hMatch.sumber || _hMatch.supplier)) || pl.metodeHutang || '').toUpperCase();
+            const _apAcct = _hHint.indexOf('KREDIVO') !== -1 ? '212009' : (_hHint.indexOf('SPAY') !== -1 ? '212010' : '212011');
             const r = await window.vsSbCallRpc_('settle_receivable_or_payable', {
               p_period_code: p,
               p_kind: 'AP',
               p_ref_no: ('AP-BATCH-' + invs.join(',')).slice(0, 60),
               p_amount: amt,
               p_cash_account: mapCashAccount(pl.metode),
+              p_ar_ap_account: _apAcct,
               p_date: pl.date || new Date().toISOString().slice(0, 10),
               p_desc: 'Pelunasan Hutang Batch (' + invs.length + ' invoice)',
               p_actor: act
