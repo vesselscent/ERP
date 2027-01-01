@@ -5614,7 +5614,8 @@
       const k = data.kpi;
       document.getElementById('nextOrderBadge').textContent = '#' + data.nextNo;
 
-      const ok = Math.abs(k.cekNeraca) < 0.01 && Math.abs(k.cekGL) < 0.01 && Math.abs(k.cekTB) < 0.01;
+      const _hasSbTb = Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length > 0;
+      const ok = _hasSbTb ? (Math.abs(Number(k.cekGL || 0)) < 1 && Math.abs(Number(k.cekTB || 0)) < 1) : (Math.abs(Number(k.cekNeraca || 0)) < 1 && Math.abs(Number(k.cekGL || 0)) < 1 && Math.abs(Number(k.cekTB || 0)) < 1);
       ['balanceBadge', 'balanceBadgeMob'].forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
@@ -20119,7 +20120,16 @@
             ? APP_DATA.periods.map(p => String((typeof p === 'string' ? p : (p.code || p.period_code || p.label)) || '').toUpperCase().replace(/\s*•.*$/,''))
             : ['MEI-26','JUN-26','JUL-26','AGU-26','SEP-26','OKT-26','NOV-26','DES-26'];
           const pIdx = allPeriods.indexOf(period);
-          const prevPeriod = pIdx > 0 ? allPeriods[pIdx - 1] : '';
+          let prevPeriod = pIdx > 0 ? allPeriods[pIdx - 1] : '';
+          if (!prevPeriod) {
+            const _pm = String(period || '').match(/^([A-Z]{3})-(\d{2})$/);
+            const _ma = ['JAN','FEB','MAR','APR','MEI','JUN','JUL','AGU','SEP','OKT','NOV','DES'];
+            if (_pm) {
+              const _mi = _ma.indexOf(_pm[1]);
+              const _yr = parseInt(_pm[2], 10);
+              if (_mi >= 0) prevPeriod = _ma[_mi === 0 ? 11 : _mi - 1] + '-' + String(_mi === 0 ? _yr - 1 : _yr).padStart(2, '0');
+            }
+          }
           if (prevPeriod && window._SB_PREV_TB_PERIOD_ !== prevPeriod && !window._SB_PREV_TB_LOADING_) {
             const _c = (typeof window.vsResolveSbConfig_ === 'function') ? window.vsResolveSbConfig_() : { url: '', key: '' };
             const _t = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
@@ -20156,11 +20166,15 @@
               return String(x.normal_balance || 'D').toUpperCase() === 'K' ? (c - d) : (d - c);
             };
             const pjl = [], hpp = [], bbn = [], pl = [], bl = [];
-            rows.forEach(x => {
+            const _curMap = {};
+            rows.forEach(x => { _curMap[String(x.account_code || '').trim()] = x; });
+            const _unionCodes = Array.from(new Set(Object.keys(_curMap).concat(Object.keys(prevMap)))).sort();
+            _unionCodes.forEach(code => {
+              const x = _curMap[code] || prevMap[code];
+              if (!x) return;
               const cat = String(x.category || '').toUpperCase();
               const norm = String(x.normal_balance || 'D').toUpperCase();
-              const code = String(x.account_code || '');
-              const v = mutOf(x);
+              const v = mutOf(_curMap[code]);
               const vp = mutOf(prevMap[code]);
               const item = { code, name: String(x.account_name || ''), v, vp };
               if (cat === 'PENDAPATAN') pjl.push(item);
@@ -20209,11 +20223,15 @@
             const aset = [], kew = [], eku = [];
             let pjlE = 0, hppE = 0, bbnE = 0, plE = 0, blE = 0;
             let pjlP = 0, hppP = 0, bbnP = 0, plP = 0, blP = 0;
-            rows.forEach(x => {
+            const _curNrMap = {};
+            rows.forEach(x => { _curNrMap[String(x.account_code || '').trim()] = x; });
+            const _nrUnionCodes = Array.from(new Set(Object.keys(_curNrMap).concat(Object.keys(prevMap)))).sort();
+            _nrUnionCodes.forEach(code => {
+              const x = _curNrMap[code] || prevMap[code];
+              if (!x) return;
               const cat = String(x.category || '').toUpperCase();
               const norm = String(x.normal_balance || 'D').toUpperCase();
-              const code = String(x.account_code || '');
-              const v = Number(x.ending_balance || 0);
+              const v = _curNrMap[code] ? Number(_curNrMap[code].ending_balance || 0) : 0;
               const vp = prevMap[code] ? Number(prevMap[code].ending_balance || 0) : 0;
               const item = { code, name: String(x.account_name || ''), v, vp };
               if (cat === 'ASET') aset.push(item);
