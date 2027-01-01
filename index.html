@@ -8190,6 +8190,12 @@
       if (!(await vsConfirm('Catat pembayaran Payroll sebesar ' + fmtRp(payload.nominal) + ' via ' + (payload.sumberAkun === 112001 ? 'SeaBank' : 'ShopeePay') + '?'))) return;
       runAction('prBtn', 'Bayar Payroll via ShopeePay', 'recordPayroll', payload, () => {
         document.getElementById('prKet').value = '';
+        if (window.APP_DATA && window.APP_DATA.paySchedule && window.APP_DATA.paySchedule.payroll) {
+          window.APP_DATA.paySchedule.payroll.paid = true;
+          window.APP_DATA.paySchedule.payroll.paidNominal = Number(window.APP_DATA.paySchedule.payroll.paidNominal || 0) + Number(payload.nominal || 0);
+          if (typeof renderPaySchedule === 'function') try { renderPaySchedule(); } catch (_) {}
+        }
+        if (typeof window.vsHydrateFastFromSupabase_ === 'function') setTimeout(() => window.vsHydrateFastFromSupabase_(), 250);
       });
     }
 
