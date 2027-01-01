@@ -19420,7 +19420,15 @@
           total: tot,
           totalDiterima: tot,
           hpp: Number(o.hpp_total || 0),
-          pembayaran: (tot > 0 ? 'BELUM BAYAR' : 'BONUS'),
+          pembayaran: (() => {
+            if (tot <= 0) return 'BONUS';
+            const _ntUp = String(o.notes || '').toUpperCase();
+            if (/BELUM\s*BAYAR|PIUTANG|UNPAID/.test(st + ' ' + _ntUp)) return 'BELUM BAYAR';
+            if (st.indexOf('SHOPEE') !== -1) return 'ShopeePay';
+            if (st.indexOf('SEABANK') !== -1 || st.indexOf('SEA BANK') !== -1) return 'SeaBank';
+            if (st.indexOf('TRANSFER') !== -1 || st.indexOf('CASH') !== -1 || st.indexOf('QRIS') !== -1 || st.indexOf('TUNAI') !== -1) return String(o.status || 'LUNAS');
+            return 'LUNAS';
+          })(),
           catatan: String(o.notes || ''),
           status: st === 'PRODUKSI' ? 'ANTRIAN' : st,
           shipped: st.indexOf('ANTAR') !== -1 || st === 'SELESAI'
