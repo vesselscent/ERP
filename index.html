@@ -19416,10 +19416,6 @@
         const totalOrder = orders.length;
         const totalSales = orders.reduce((s, o) => s + Number(o.totalDiterima !== undefined ? o.totalDiterima : (o.total || 0)), 0);
         // Update kartu Penjualan di #kpiGrid agar selalu sinkron dengan Daftar Penjualan
-        const _ptEl = document.getElementById('purTotalText');
-        if (_ptEl) _ptEl.textContent = fmtRp(totBeli);
-        const _pdEl = document.getElementById('purDiskonText');
-        if (_pdEl) _pdEl.textContent = fmtRp(diskBeli);
         const grid = document.getElementById('kpiGrid');
         if (grid && grid.children && grid.children.length > 0) {
           const card = grid.children[0];
@@ -20194,6 +20190,10 @@
         }
         const alertCnt = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.alertList)) ? APP_DATA.alertList.length : 0;
         const susut = (typeof APP_DATA !== 'undefined' && APP_DATA && APP_DATA.assetDepTotal) ? fmtRp(APP_DATA.assetDepTotal) + '/bln' : 'Supabase';
+        const _ptEl = document.getElementById('purTotalText');
+        if (_ptEl) _ptEl.textContent = fmtRp(totBeli);
+        const _pdEl = document.getElementById('purDiskonText');
+        if (_pdEl) _pdEl.textContent = fmtRp(diskBeli);
 
         const grid = document.getElementById('kpiGrid');
         if (grid) {
