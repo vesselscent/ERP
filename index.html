@@ -21042,9 +21042,13 @@
                   const _prevCode = _pNamesId[_prevIdx - 1] + '-' + String(_prevYr).padStart(2, '0');
                   if (!mapped.some(r => r.periodCode === _prevCode)) {
                     try {
-                      const _prTbRes = await fetch(cfg.url + '/rest/v1/v_trial_balance?period_code=eq.' + encodeURIComponent(_prevCode) + '&order=account_code.asc', { headers });
+                      const [_prTbRes, _prOrdRes] = await Promise.all([
+                        fetch(cfg.url + '/rest/v1/v_trial_balance?period_code=eq.' + encodeURIComponent(_prevCode) + '&order=account_code.asc', { headers }),
+                        fetch(cfg.url + '/rest/v1/orders?select=mitra_asal,mitra_tujuan,total_amount,status&period_code=eq.' + encodeURIComponent(_prevCode) + '&limit=1000', { headers }).catch(() => null)
+                      ]);
                       if (_prTbRes && _prTbRes.ok) {
                         const _prTb = await _prTbRes.json().catch(() => []);
+                        const _prOrds = (_prOrdRes && _prOrdRes.ok) ? await _prOrdRes.json().catch(() => []) : [];
                         if (Array.isArray(_prTb) && _prTb.length) {
                           let _pPjl = 0, _pHpp = 0, _pBbn = 0, _pPl = 0, _pBl = 0, _pAlat = 0;
                           const _pBy = {};
@@ -21067,6 +21071,22 @@
                           const _pLb = _pLk - _pBbn + _pPl - _pBl;
                           const _pSh = Number(_pBy['112010'] || 0), _pSb = Number(_pBy['112001'] || 0);
                           const _pPiu = Number(_pBy['112021'] || 0), _pPers = Number(_pBy['110000'] || 0);
+                          const _pSOmzet = {};
+                          if (Array.isArray(_prOrds)) {
+                            _prOrds.forEach(o => {
+                              if (String(o.status || '').toUpperCase() === 'VOID') return;
+                              const _sn = String(o.mitra_asal || o.mitra_tujuan || 'Lainnya').trim();
+                              _pSOmzet[_sn] = (_pSOmzet[_sn] || 0) + Number(o.total_amount || 0);
+                            });
+                          }
+                          const _pNetShare = Math.max(0, _pLb - Math.round(_pPjl * 0.05) - Math.round(_pPjl * 0.10));
+                          const _pTotSOmz = Object.values(_pSOmzet).reduce((a, b) => a + Number(b || 0), 0) || _pPjl;
+                          const _pSBgh = {};
+                          Object.keys(_pSOmzet).forEach(sn => {
+                            _pSBgh[sn] = _pTotSOmz > 0 ? Math.round(_pNetShare * (Number(_pSOmzet[sn] || 0) / _pTotSOmz)) : 0;
+                          });
+                          const _pNovK = Object.keys(_pSOmzet).find(x => /NOVI/i.test(x));
+                          const _pMaulK = Object.keys(_pSOmzet).find(x => /MAUL/i.test(x));
                           mapped.push({
                             periodCode: _prevCode,
                             periode: _pLabel(_prevCode),
@@ -21085,10 +21105,12 @@
                             totalAset: _pSh + _pSb + _pPiu + _pPers + _pAlat,
                             modal: -Number(_pBy['320000'] || 0),
                             labaDitahan: -Number(_pBy['320001'] || 0),
-                            noviOmzet: 0,
-                            maulidyaOmzet: 0,
-                            noviBagiHasil: 0,
-                            maulidyaBagiHasil: 0,
+                            sellerOmzet: _pSOmzet,
+                            sellerBagiHasil: _pSBgh,
+                            noviOmzet: Number(_pNovK ? _pSOmzet[_pNovK] : 0),
+                            maulidyaOmzet: Number(_pMaulK ? _pSOmzet[_pMaulK] : 0),
+                            noviBagiHasil: Number(_pNovK ? _pSBgh[_pNovK] : 0),
+                            maulidyaBagiHasil: Number(_pMaulK ? _pSBgh[_pMaulK] : 0),
                             isLive: false
                           });
                           mapped.sort((a, b) => _pRank(a.periodCode) - _pRank(b.periodCode));
