@@ -7191,27 +7191,54 @@
       const btn = document.getElementById('rollBtn');
       const box = document.getElementById('rollResultBox');
       btn.disabled = true; btn.textContent = 'Memproses Roll-Over...';
-      google.script.run
-        .withSuccessHandler(res => {
-          btn.disabled = false; btn.textContent = 'Tutup Buku & Roll-Over ke Periode Baru';
-          showToast(res.message, false);
-          if (res.data) renderData(res.data);
+            const _sbCloseP = String(curLabel || '').trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+      const _sbNextP = String(nextLabel || '').trim().toUpperCase();
+      const _sbPm = _sbNextP.match(/^([A-Z]{3})-(\d{2})$/);
+      if (!_sbPm) {
+        btn.disabled = false; btn.textContent = 'Tutup Buku & Roll-Over ke Periode Baru';
+        showToast('Format Label Periode Baru harus seperti JAN-27.', true);
+        return;
+      }
+      const _mAbbr = ['JAN','FEB','MAR','APR','MEI','JUN','JUL','AGU','SEP','OKT','NOV','DES'];
+      const _mFull = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+      const _mi = _mAbbr.indexOf(_sbPm[1]);
+      if (_mi < 0) {
+        btn.disabled = false; btn.textContent = 'Tutup Buku & Roll-Over ke Periode Baru';
+        showToast('Nama bulan tidak valid: ' + _sbPm[1], true);
+        return;
+      }
+      const _yr = 2000 + parseInt(_sbPm[2], 10);
+      const _startDt = _yr + '-' + String(_mi + 1).padStart(2, '0') + '-01';
+      const _lastDay = new Date(_yr, _mi + 1, 0).getDate();
+      const _endDt = _yr + '-' + String(_mi + 1).padStart(2, '0') + '-' + String(_lastDay).padStart(2, '0');
+      const _nextLbl = _mFull[_mi] + ' ' + _yr;
+
+      if (typeof window.vsSbCallRpc_ !== 'function') {
+        btn.disabled = false; btn.textContent = 'Tutup Buku & Roll-Over ke Periode Baru';
+        showToast('Koneksi Supabase belum siap. Coba refresh halaman.', true);
+        return;
+      }
+      window.vsSbCallRpc_('close_and_rollover_period', {
+        p_close_period: _sbCloseP,
+        p_next_period: _sbNextP,
+        p_next_label: _nextLbl,
+        p_next_start: _startDt,
+        p_next_end: _endDt,
+        p_actor: (CURRENT_USER && (CURRENT_USER.email || CURRENT_USER.nama || CURRENT_USER.role)) || 'web-user'
+      }).then(r => {
+        btn.disabled = false; btn.textContent = 'Tutup Buku & Roll-Over ke Periode Baru';
+        const carried = (r && r.data && r.data.snapshots_carried) || 0;
+        showToast('Tutup buku Supabase selesai (' + r.ms + ' ms): ' + _sbCloseP + ' CLOSED → ' + _sbNextP + ' OPEN (' + carried + ' akun dibawa).', false);
+        const box = document.getElementById('rollResultBox');
+        if (box) {
           box.classList.remove('hidden');
-          box.innerHTML = '<b>Berhasil!</b> File baru <b>' + escHtml(res.newFileName) + '</b> siap dipakai: ' +
-            '<a href="' + res.newFileUrl + '" target="_blank" class="underline font-bold">Buka Spreadsheet ' + escHtml(nextLabel) + '</a>' +
-            '<div class="mt-1 text-[11px]">Di file baru, buka <b>Extensions → Apps Script → Deploy</b> 1 kali untuk mendapatkan URL Web App periode ' + escHtml(nextLabel) + '.</div>';
-        })
-        .withFailureHandler(err => {
-          btn.disabled = false; btn.textContent = 'Tutup Buku & Roll-Over ke Periode Baru';
-          showToast('Gagal roll-over: ' + err.message, true);
-        })
-        .rollOverToNextPeriod({
-          currentLabel: curLabel,
-          nextLabel: nextLabel,
-          date: document.getElementById('closeDate').value,
-          postDepreciation: document.getElementById('closePostDep').checked,
-          isYearEnd: document.getElementById('rollYearEnd').checked,
-        });
+          box.innerHTML = '<b>Tutup Buku Supabase Berhasil!</b><br>Periode <b>' + escHtml(_sbCloseP) + '</b> sudah <b>CLOSED</b>, dan periode <b>' + escHtml(_sbNextP) + ' (' + escHtml(_nextLbl) + ')</b> sudah <b>OPEN</b> dengan <b>' + carried + ' akun Neraca</b> dibawa sebagai saldo awal.';
+        }
+        if (typeof window.renderPeriodSwitchers_ === 'function') try { window.renderPeriodSwitchers_(); } catch (_) {}
+      }).catch(err => {
+        btn.disabled = false; btn.textContent = 'Tutup Buku & Roll-Over ke Periode Baru';
+        showToast('Gagal tutup buku Supabase: ' + ((err && err.message) || err), true);
+      });
     }
     function runManualBackup() {
       if (blockIfDemo_()) return;
