@@ -19823,13 +19823,22 @@
               _apGlArr.forEach(g => {
                 let rem = Number(g.debit || 0);
                 if (!(rem > 0)) return;
-                const sr = String(g.source_ref || '').trim().toUpperCase();
+                let sr = String(g.source_ref || '').trim().toUpperCase();
+                if (!sr || sr.indexOf('PEL-AP-') === 0) sr = String(g.ref_no || '').replace(/^PEL-/i, '').trim().toUpperCase();
                 if (sr.indexOf('AP-BATCH-') === 0) {
-                  const invs = sr.slice(9).split(',').map(x => x.trim()).filter(Boolean)
-                    .filter(x => !!_purByInv[x])
-                    .sort((a, b) => String(_purByInv[a].purchase_date || '').localeCompare(String(_purByInv[b].purchase_date || '')));
-                  for (let ii = 0; ii < invs.length && rem > 0; ii++) {
-                    const ik = invs[ii];
+                  const rawToks = sr.slice(9).split(',').map(x => x.trim()).filter(Boolean);
+                  const matched = [];
+                  rawToks.forEach(tok => {
+                    if (_purByInv[tok] && matched.indexOf(tok) === -1) matched.push(tok);
+                    else if (tok.length >= 6) {
+                      Object.keys(_purByInv).forEach(k => {
+                        if (k.indexOf(tok) === 0 && matched.indexOf(k) === -1) matched.push(k);
+                      });
+                    }
+                  });
+                  matched.sort((a, b) => String(_purByInv[a].purchase_date || '').localeCompare(String(_purByInv[b].purchase_date || '')));
+                  for (let ii = 0; ii < matched.length && rem > 0; ii++) {
+                    const ik = matched[ii];
                     const orig = Number(_purByInv[ik].total_amount || 0);
                     const already = Number(_apPaidMap[ik] || 0);
                     const need = Math.max(0, orig - already);
@@ -20925,8 +20934,16 @@
                 piutang: Number(k.piutang || 0),
                 persediaan: Number(k.persediaan || 0),
                 totalAset: Number(k.shopeePay || 0) + Number(k.seaBank || 0) + Number(k.piutang || 0) + Number(k.persediaan || 0) + Number(k.alatPerlengkapan || 0),
-                modal: 0,
-                labaDitahan: 0,
+                modal: (() => {
+                  const _tb = Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length ? window._SB_TB_CACHE_ : ((window.APP_DATA && Array.isArray(window.APP_DATA.tbRows)) ? window.APP_DATA.tbRows : []);
+                  const _r = _tb.find(x => String(x.account_code || x.akun || '').trim() === '320000');
+                  return _r ? Number(_r.ending_balance !== undefined ? _r.ending_balance : (_r.akhir !== undefined ? _r.akhir : (_r.saldoAkhir || 0))) : 0;
+                })(),
+                labaDitahan: (() => {
+                  const _tb = Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length ? window._SB_TB_CACHE_ : ((window.APP_DATA && Array.isArray(window.APP_DATA.tbRows)) ? window.APP_DATA.tbRows : []);
+                  const _r = _tb.find(x => String(x.account_code || x.akun || '').trim() === '320001');
+                  return _r ? Number(_r.ending_balance !== undefined ? _r.ending_balance : (_r.akhir !== undefined ? _r.akhir : (_r.saldoAkhir || 0))) : 0;
+                })(),
                 sellerOmzet: sellerOmzet,
                 sellerBagiHasil: sellerBagiHasil,
                 noviOmzet: Number(_novKey ? sellerOmzet[_novKey] : 0),
@@ -21032,7 +21049,7 @@
           }
           // Fetch pelunasan hutang (SETTLEMENT_AP) live dari general_ledger sebelum reapply List Hutang
           try {
-            const _apGlRes = await fetch(cfg.url + '/rest/v1/general_ledger?select=source_ref,ref_no,debit,entry_date&source_module=eq.SETTLEMENT_AP&debit=gt.0&order=entry_date.asc,id.asc', { headers }).catch(() => null);
+            const _apGlRes = await fetch(cfg.url + '/rest/v1/general_ledger?select=source_ref,ref_no,debit,entry_date,account_code&or=(source_module.eq.SETTLEMENT_AP,ref_no.like.PEL-AP-*)&debit=gt.0&order=entry_date.asc,id.asc', { headers }).catch(() => null);
             if (_apGlRes && _apGlRes.ok) {
               const _apArr = await _apGlRes.json();
               window._SB_AP_PAID_CACHE_ = Array.isArray(_apArr) ? _apArr : [];
@@ -21138,7 +21155,7 @@
             const r = await window.vsSbCallRpc_('settle_receivable_or_payable', {
               p_period_code: p,
               p_kind: 'AR',
-              p_ref_no: ref.slice(0, 60),
+              p_ref_no: ref,
               p_amount: amt,
               p_cash_account: mapCashAccount(pl.metode),
               p_date: pl.date || new Date().toISOString().slice(0, 10),
@@ -21182,7 +21199,7 @@
             const r = await window.vsSbCallRpc_('settle_receivable_or_payable', {
               p_period_code: p,
               p_kind: 'AP',
-              p_ref_no: ('AP-BATCH-' + invs.join(',')).slice(0, 60),
+              p_ref_no: ('AP-BATCH-' + invs.join(',')),
               p_amount: amt,
               p_cash_account: mapCashAccount(pl.metode),
               p_ar_ap_account: _apAcct,
