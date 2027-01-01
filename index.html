@@ -2131,10 +2131,15 @@
         <div id="sales-panel-list" class="sales-panel hidden bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="text-sm font-bold text-slate-900">Daftar Penjualan</h3>
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">Daftar Penjualan <span id="salesListPeriodBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">Aktif</span></h3>
               <p id="salesListSummary" class="text-[11px] text-slate-500">0 pesanan</p>
             </div>
-            <input type="text" id="salesListSearch" oninput="renderSalesListTable()" placeholder="Cari pembeli, penjual, aroma, #order..." class="w-full sm:w-64 border border-slate-300 rounded-xl px-3 py-1.5 text-xs" />
+            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <select id="salesListPeriodFilter" onchange="onChangeSalesListPeriod(this.value)" class="border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-semibold bg-white text-slate-700">
+                <option value="__ACTIVE__">Periode Aktif</option>
+              </select>
+              <input type="text" id="salesListSearch" oninput="renderSalesListTable()" placeholder="Cari pembeli, penjual, aroma, #order..." class="flex-1 sm:w-56 border border-slate-300 rounded-xl px-3 py-1.5 text-xs" />
+            </div>
           </div>
           <div id="salesBatchReceiptBar" class="hidden flex flex-wrap items-center justify-between gap-2 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-2 text-xs">
             <span id="salesBatchReceiptText" class="font-semibold text-indigo-800">0 pesanan dipilih</span>
@@ -8717,11 +8722,151 @@
       return allowed.some(a => seller === a || seller.indexOf(a) !== -1 || a.indexOf(seller) !== -1);
     }
 
+    window._SB_ORDERS_ARCHIVE_CACHE_ = window._SB_ORDERS_ARCHIVE_CACHE_ || {};
+    window._SALES_LIST_VIEW_PERIOD_ = '__ACTIVE__';
+    window._SALES_LIST_LOADING_ = false;
+
+    function _vsOrderMatchesPeriod_(o, pCode) {
+      const m = String(pCode || '').toUpperCase().match(/^([A-Z]{3})-(\d{2})$/);
+      if (!m) return true;
+      const moMap = { JAN:'01', FEB:'02', MAR:'03', APR:'04', MEI:'05', MAY:'05', JUN:'06', JUL:'07', AGU:'08', AUG:'08', SEP:'09', OKT:'10', OCT:'10', NOV:'11', DES:'12', DEC:'12' };
+      const targetMm = moMap[m[1]];
+      const targetYy = '20' + m[2];
+      if (!targetMm) return true;
+      const ds = String((o && (o.date || o.order_date || o.tanggal)) || '').trim();
+      if (!ds) return true;
+      // Handle DD/MM/YYYY
+      const dmy = ds.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+      if (dmy) return (dmy[2].padStart(2, '0') === targetMm && dmy[3] === targetYy);
+      // Handle YYYY-MM-DD
+      const ymd = ds.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+      if (ymd) return (ymd[2].padStart(2, '0') === targetMm && ymd[1] === targetYy);
+      return true;
+    }
+
+    function populateSalesListPeriodDropdown_() {
+      const sel = document.getElementById('salesListPeriodFilter');
+      if (!sel) return;
+      const moOrder = { JAN:1, FEB:2, MAR:3, APR:4, MEI:5, MAY:5, JUN:6, JUL:7, AGU:8, AUG:8, SEP:9, OKT:10, OCT:10, NOV:11, DES:12, DEC:12 };
+      const moNames = ['JAN','FEB','MAR','APR','MEI','JUN','JUL','AGU','SEP','OKT','NOV','DES'];
+      const rank = pc => {
+        const m = String(pc || '').toUpperCase().match(/^([A-Z]{3})-(\d{2})$/);
+        return m ? (Number(m[2]) * 100 + (moOrder[m[1]] || 0)) : 0;
+      };
+      const label = pc => {
+        const m = String(pc || '').toUpperCase().match(/^([A-Z]{3})-(\d{2})$/);
+        return m ? (m[1].charAt(0) + m[1].slice(1).toLowerCase() + '-' + m[2]) : pc;
+      };
+      const actP = (typeof window._ACTIVE_PERIOD_LABEL_ === 'string' && window._ACTIVE_PERIOD_LABEL_) ? window._ACTIVE_PERIOD_LABEL_.toUpperCase() : 'JAN-27';
+      const set = new Set();
+      // Selalu sediakan minimal dari MEI-26 sampai periode aktif
+      const actR = rank(actP) || 2701;
+      let y = 26, mo = 5;
+      while ((y * 100 + mo) < actR && (y * 100 + mo) < 3500) {
+        set.add(moNames[mo - 1] + '-' + String(y).padStart(2, '0'));
+        mo++;
+        if (mo > 12) { mo = 1; y++; }
+      }
+      if (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.trendData)) {
+        APP_DATA.trendData.forEach(t => {
+          const pc = String(t.periodCode || '').toUpperCase();
+          if (pc && pc !== actP && rank(pc) >= 2605) set.add(pc);
+        });
+      }
+      const list = Array.from(set).sort((a, b) => rank(b) - rank(a));
+      const curVal = window._SALES_LIST_VIEW_PERIOD_ || '__ACTIVE__';
+      sel.innerHTML = '<option value="__ACTIVE__">' + label(actP) + ' (Aktif)</option>' +
+        list.map(pc => '<option value="' + pc + '">' + label(pc) + ' (Arsip)</option>').join('');
+      sel.value = (curVal === '__ACTIVE__' || list.indexOf(curVal) !== -1) ? curVal : '__ACTIVE__';
+    }
+
+    async function onChangeSalesListPeriod(val) {
+      const v = String(val || '__ACTIVE__').trim().toUpperCase();
+      window._SALES_LIST_VIEW_PERIOD_ = (v === '__ACTIVE__' || !v) ? '__ACTIVE__' : v;
+      const badge = document.getElementById('salesListPeriodBadge');
+      const actP = (typeof window._ACTIVE_PERIOD_LABEL_ === 'string' && window._ACTIVE_PERIOD_LABEL_) ? window._ACTIVE_PERIOD_LABEL_.toUpperCase() : 'JAN-27';
+      if (badge) {
+        if (window._SALES_LIST_VIEW_PERIOD_ === '__ACTIVE__') {
+          badge.textContent = 'Aktif • ' + actP;
+          badge.className = 'px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700';
+        } else {
+          badge.textContent = 'Arsip • ' + window._SALES_LIST_VIEW_PERIOD_;
+          badge.className = 'px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800';
+        }
+      }
+      if (window._SALES_LIST_VIEW_PERIOD_ === '__ACTIVE__') {
+        renderSalesListTable();
+        return;
+      }
+      const pc = window._SALES_LIST_VIEW_PERIOD_;
+      if (Array.isArray(window._SB_ORDERS_ARCHIVE_CACHE_[pc])) {
+        renderSalesListTable();
+        return;
+      }
+      window._SALES_LIST_LOADING_ = true;
+      renderSalesListTable();
+      try {
+        const cfg = (typeof window.vsGetSupabaseCfg_ === 'function') ? window.vsGetSupabaseCfg_() : null;
+        if (cfg && cfg.ready) {
+          const headers = { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.tok };
+          const moMap = { JAN:'01', FEB:'02', MAR:'03', APR:'04', MEI:'05', MAY:'05', JUN:'06', JUL:'07', AGU:'08', AUG:'08', SEP:'09', OKT:'10', OCT:'10', NOV:'11', DES:'12', DEC:'12' };
+          const mm = pc.match(/^([A-Z]{3})-(\d{2})$/);
+          let url = cfg.url + '/rest/v1/orders?select=order_no,order_date,mitra_asal,mitra_tujuan,customer_name,product_name,variant,size_ml,qty,unit_price,discount,shipping_cost,total_amount,hpp_total,status,notes&order=id.desc&limit=1000';
+          if (mm && moMap[mm[1]]) {
+            const yr = 2000 + Number(mm[2]);
+            const mn = Number(moMap[mm[1]]);
+            const dStart = yr + '-' + String(mn).padStart(2, '0') + '-01';
+            const nYr = mn === 12 ? yr + 1 : yr;
+            const nMn = mn === 12 ? 1 : mn + 1;
+            const dEnd = nYr + '-' + String(nMn).padStart(2, '0') + '-01';
+            url += '&order_date=gte.' + dStart + '&order_date=lt.' + dEnd;
+          } else {
+            url += '&period_code=eq.' + encodeURIComponent(pc);
+          }
+          const res = await fetch(url, { headers });
+          const rows = res.ok ? await res.json().catch(() => []) : [];
+          window._SB_ORDERS_ARCHIVE_CACHE_[pc] = Array.isArray(rows) ? rows.map(r => (typeof _sbOrdToApp_ === 'function' ? _sbOrdToApp_(r) : r)) : [];
+        } else {
+          window._SB_ORDERS_ARCHIVE_CACHE_[pc] = [];
+        }
+      } catch (_) {
+        window._SB_ORDERS_ARCHIVE_CACHE_[pc] = [];
+      } finally {
+        window._SALES_LIST_LOADING_ = false;
+        renderSalesListTable();
+      }
+    }
+
     function renderSalesListTable() {
       const tbody = document.getElementById('salesListBody');
       const sumEl = document.getElementById('salesListSummary');
       if (!tbody) return;
-      const rawAll = (APP_DATA && Array.isArray(APP_DATA.allOrders)) ? APP_DATA.allOrders : ((APP_DATA && APP_DATA.recentOrders) || []);
+      populateSalesListPeriodDropdown_();
+      const viewP = window._SALES_LIST_VIEW_PERIOD_ || '__ACTIVE__';
+      const actP = (typeof window._ACTIVE_PERIOD_LABEL_ === 'string' && window._ACTIVE_PERIOD_LABEL_) ? window._ACTIVE_PERIOD_LABEL_.toUpperCase() : 'JAN-27';
+      const badge = document.getElementById('salesListPeriodBadge');
+      if (badge) {
+        if (viewP === '__ACTIVE__') {
+          badge.textContent = 'Aktif • ' + actP;
+          badge.className = 'px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700';
+        } else {
+          badge.textContent = 'Arsip • ' + viewP;
+          badge.className = 'px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800';
+        }
+      }
+      if (window._SALES_LIST_LOADING_) {
+        tbody.innerHTML = '<tr><td colspan="12" class="px-3 py-6 text-center text-slate-500">Memuat arsip penjualan ' + escHtml(viewP) + '...</td></tr>';
+        if (sumEl) sumEl.textContent = 'Memuat data periode ' + viewP + '...';
+        return;
+      }
+      let rawAll = [];
+      if (viewP === '__ACTIVE__') {
+        const srcAll = (APP_DATA && Array.isArray(APP_DATA.allOrders)) ? APP_DATA.allOrders : ((APP_DATA && APP_DATA.recentOrders) || []);
+        // Selalu sembunyikan transaksi bulan lalu dari tampilan periode aktif
+        rawAll = srcAll.filter(o => _vsOrderMatchesPeriod_(o, actP));
+      } else {
+        rawAll = Array.isArray(window._SB_ORDERS_ARCHIVE_CACHE_[viewP]) ? window._SB_ORDERS_ARCHIVE_CACHE_[viewP] : [];
+      }
       const scopedNames = getScopedSellerNames_();
       const all = scopedNames ? rawAll.filter(isOrderVisibleToCurrentUser_) : rawAll;
       const doneSet = new Set(((APP_DATA && Array.isArray(APP_DATA.prodDoneNos)) ? APP_DATA.prodDoneNos : []).map(Number));
@@ -8733,10 +8878,14 @@
       });
       if (sumEl) {
         const scopeNote = scopedNames ? (' • Khusus akun: ' + (CURRENT_USER.timPenjual || CURRENT_USER.nama || CURRENT_USER.username)) : '';
-        sumEl.textContent = filtered.length + ' pesanan ditampilkan dari ' + all.length + ' order' + scopeNote;
+        const pLbl = (viewP === '__ACTIVE__') ? actP : ('Arsip ' + viewP);
+        sumEl.textContent = filtered.length + ' pesanan ditampilkan dari ' + all.length + ' order (' + pLbl + ')' + scopeNote;
       }
       if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="12" class="px-3 py-6 text-center text-slate-400">Tidak ada pesanan yang cocok.</td></tr>';
+        const emptyMsg = viewP === '__ACTIVE__'
+          ? 'Belum ada pesanan untuk periode aktif ' + escHtml(actP) + '. Pilih periode bulan lalu di dropdown untuk melihat arsip.'
+          : 'Belum ada detail struk di database untuk arsip periode ' + escHtml(viewP) + ' (ringkasan omzet tetap tersedia di Dashboard / Trend).';
+        tbody.innerHTML = '<tr><td colspan="12" class="px-3 py-6 text-center text-slate-400">' + emptyMsg + '</td></tr>';
         return;
       }
       tbody.innerHTML = filtered.map(o => {
