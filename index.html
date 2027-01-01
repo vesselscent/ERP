@@ -6978,7 +6978,7 @@
           }
 
           const fmt = n => 'Rp' + Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 });
-          showToast('Jurnal tersimpan ke Supabase • ' + (payload.ref_no || refVal || 'SJU') + ' (' + ms + ' ms) • ' + fmt(payload.total_debit), 'success');
+          showToast('Jurnal tersimpan ke Supabase • ' + (payload.ref_no || refVal || 'SJU') + ' (' + ms + ' ms) • ' + fmt(payload.total_debit), false);
 
           // Reset form & refresh cache GL
           if (document.getElementById('juRef')) document.getElementById('juRef').value = '';
@@ -6986,6 +6986,7 @@
           const linesEl = document.getElementById('juLines');
           if (linesEl) { linesEl.innerHTML = ''; addJuLine(); addJuLine(); }
           if (typeof recalcJu === 'function') recalcJu();
+          if (typeof window.vsLoadManualJournalList_ === 'function') window.vsLoadManualJournalList_();
           if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
           if (typeof window.vsLoadLrTrend12m_ === 'function') {
             const lr12 = document.getElementById('acc-lr12');
@@ -22111,7 +22112,7 @@ window.vsLoadManualJournalList_ = async function() {
   const period = String(window._ACTIVE_PERIOD_LABEL_ || 'DES-26').trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
   wrap.innerHTML = '<div class="p-4 text-center text-xs text-slate-400">Memuat jurnal umum ' + escHtml(period) + '...</div>';
   try {
-    const res = await fetch(url + '/rest/v1/general_ledger?select=id,entry_date,ref_no,account_code,description,debit,credit,source_module&period_code=eq.' + encodeURIComponent(period) + '&source_module=in.(MANUAL,JURNAL_UMUM,JU)&order=id.desc&limit=200', {
+    const res = await fetch(url + '/rest/v1/general_ledger?select=id,entry_date,ref_no,account_code,description,debit,credit,source_module&period_code=eq.' + encodeURIComponent(period) + '&or=(source_module.in.(MANUAL,MANUAL_JOURNAL,JURNAL_UMUM,JU,JU_MANUAL,SJU,ADJUSTMENT),ref_no.like.SJU-*,ref_no.like.ADJ-*)&order=id.desc&limit=200', {
       headers: { 'apikey': pub, 'Authorization': 'Bearer ' + tok }
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
