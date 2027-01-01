@@ -20912,8 +20912,15 @@
               if (_taxInp) _taxInp.value = Math.round(_kum);
               if (typeof calcTax === 'function') try { calcTax(); } catch (_) {}
               if (typeof renderTaxRecapPanel === 'function') try { renderTaxRecapPanel(); } catch (_) {}
-              // 8. Sync Jadwal Bagi Hasil dari monthly_trends
+              // 8. Sync Jadwal Bagi Hasil dari monthly_trends + status LUNAS live dari general_ledger
               if (!window.APP_DATA.paySchedule) window.APP_DATA.paySchedule = {};
+              const _bghGlRows = await sbFetchJson('/rest/v1/general_ledger?select=description,period_code&source_module=eq.BAGI_HASIL&debit=gt.0').catch(() => []);
+              const _bghGlDescs = (Array.isArray(_bghGlRows) ? _bghGlRows : []).map(g => String(g.description || '').toUpperCase());
+              const _isBghPaidLive = (pCode, who) => {
+                const pk = String(pCode || '').toUpperCase();
+                const wk = String(who || '').toUpperCase();
+                return _bghGlDescs.some(d => d.indexOf(pk) !== -1 && d.indexOf(wk) !== -1);
+              };
               const _bghActiveRank = _pRank(period);
               const _bghNames = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
               const _bghRows = mapped.map(r => {
@@ -20947,11 +20954,11 @@
                   isLive: !!r.isLive,
                   isDueNow: _isDueNow,
                   isPastDue: _isPastDue,
-                  jasaProduksi: { pct: 5, nominal: jasaProd, paid: ['MEI-26','JUN-26','JUL-26','AGU-26'].indexOf(String(r.periodCode || '').toUpperCase()) !== -1 },
+                  jasaProduksi: { pct: 5, nominal: jasaProd, paid: ['MEI-26','JUN-26','JUL-26','AGU-26'].indexOf(String(r.periodCode || '').toUpperCase()) !== -1 || _isBghPaidLive(r.periodCode, 'PRODUKSI') },
                   opsDitahan: { pct: 10, nominal: opsDit },
                   sellers: [
-                    { nama: 'Novi', omzet: novOmz, pct: novPct, nominal: novSh, paid: ['MEI-26','JUN-26','JUL-26','AGU-26','SEP-26'].indexOf(String(r.periodCode || '').toUpperCase()) !== -1 },
-                    { nama: 'Maulidya', omzet: maulOmz, pct: maulPct, nominal: maulSh, paid: ['MEI-26','JUN-26','JUL-26','AGU-26'].indexOf(String(r.periodCode || '').toUpperCase()) !== -1 }
+                    { nama: 'Novi', omzet: novOmz, pct: novPct, nominal: novSh, paid: ['MEI-26','JUN-26','JUL-26','AGU-26','SEP-26'].indexOf(String(r.periodCode || '').toUpperCase()) !== -1 || _isBghPaidLive(r.periodCode, 'NOVI') },
+                    { nama: 'Maulidya', omzet: maulOmz, pct: maulPct, nominal: maulSh, paid: ['MEI-26','JUN-26','JUL-26','AGU-26'].indexOf(String(r.periodCode || '').toUpperCase()) !== -1 || _isBghPaidLive(r.periodCode, 'MAULIDYA') }
                   ]
                 };
               });
@@ -21472,6 +21479,20 @@
               p_desc: 'Bagi Hasil ' + srcPeriode + ' - ' + (pl.penerima || ''),
               p_actor: act
             });
+            try {
+              const _list = (window.APP_DATA && window.APP_DATA.paySchedule && window.APP_DATA.paySchedule.bagiHasil) || [];
+              const _pKey = String(srcPeriode || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+              const _wKey = String(pl.penerima || '').toUpperCase();
+              const _row = _list.find(x => String(x.periode || '').toUpperCase().replace(/[^A-Z0-9-]/g, '') === _pKey);
+              if (_row) {
+                if (_wKey.indexOf('PRODUKSI') !== -1 && _row.jasaProduksi) _row.jasaProduksi.paid = true;
+                else if (Array.isArray(_row.sellers)) {
+                  const _s = _row.sellers.find(s => String(s.nama || '').toUpperCase() === _wKey);
+                  if (_s) _s.paid = true;
+                }
+              }
+              if (typeof renderBghTable === 'function') renderBghTable();
+            } catch (_) {}
             return { ok: true, message: 'Bagi hasil ' + srcPeriode + ' (' + (pl.penerima || '') + ') dijurnal di periode ' + p + ' (' + r.ms + ' ms).', rpc: r.data };
           }
 
