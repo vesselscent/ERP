@@ -14301,14 +14301,16 @@
       const sortBy = String((document.getElementById('marginSort') || {}).value || 'laba');
 
       const map = {};
-      let totOmzet = 0, totHpp = 0, totQty = 0;
+      let totOmzet = 0, totHpp = 0, totQty = 0, totDiskon = 0, totKotor = 0;
       orders.forEach(o => {
         if (String(o.status || '').toUpperCase() === 'VOID') return;
         const aroma = String(o.deskripsi || o.aroma || '').trim().toUpperCase();
         if (!aroma) return;
         const qty = Math.max(0, Number(o.qty || 1));
-        const omzet = Number(o.total || o.totalDiterima || o.hargaKotor || 0);
+        const omzet = Number(o.total !== undefined ? o.total : (o.totalDiterima !== undefined ? o.totalDiterima : (o.hargaKotor || 0)));
         const hpp = Number(o.hpp || 0);
+        totDiskon += Number(o.diskon || 0);
+        totKotor += Number(o.hargaKotor || omzet);
         if (!map[aroma]) map[aroma] = { aroma, qty: 0, omzet: 0, hpp: 0 };
         map[aroma].qty += qty;
         map[aroma].omzet += omzet;
@@ -14332,11 +14334,15 @@
 
       const totLaba = totOmzet - totHpp;
       const totPct = totOmzet > 0 ? (totLaba / totOmzet) * 100 : 0;
+      const _glOmz = Number((APP_DATA.kpi && APP_DATA.kpi.penjualan) || 0);
+      const _glHpp = Number((APP_DATA.kpi && APP_DATA.kpi.hpp) || 0);
+      const _diffOmz = _glOmz > 0 ? Math.round(_glOmz - totOmzet) : 0;
+      const _diffHpp = _glHpp > 0 ? Math.round(_glHpp - totHpp) : 0;
       if (cards) {
         cards.innerHTML =
           '<div class="bg-slate-50 border rounded-xl p-2.5"><p class="text-[10px] text-slate-500">Total Qty Terjual</p><p class="text-sm font-bold vs-num">' + totQty + ' btl</p></div>' +
-          '<div class="bg-slate-50 border rounded-xl p-2.5"><p class="text-[10px] text-slate-500">Total Omzet</p><p class="text-sm font-bold vs-num">' + fmtRp(totOmzet) + '</p></div>' +
-          '<div class="bg-slate-50 border rounded-xl p-2.5"><p class="text-[10px] text-slate-500">Total HPP</p><p class="text-sm font-bold vs-num">' + fmtRp(totHpp) + '</p></div>' +
+          '<div class="bg-slate-50 border rounded-xl p-2.5"><p class="text-[10px] text-slate-500">Total Omzet (Net Order)</p><p class="text-sm font-bold vs-num">' + fmtRp(totOmzet) + '</p>' + (Math.abs(_diffOmz) > 100 ? '<p class="text-[10px] text-amber-700 mt-0.5">GL 300000: ' + fmtRp(_glOmz) + ' (selisih ' + fmtRp(_diffOmz) + (totDiskon > 0 ? ' • diskon ' + fmtRp(totDiskon) : '') + ')</p>' : '') + '</div>' +
+          '<div class="bg-slate-50 border rounded-xl p-2.5"><p class="text-[10px] text-slate-500">Total HPP (Order)</p><p class="text-sm font-bold vs-num">' + fmtRp(totHpp) + '</p>' + (Math.abs(_diffHpp) > 100 ? '<p class="text-[10px] text-amber-700 mt-0.5">GL 400000: ' + fmtRp(_glHpp) + ' (selisih ' + fmtRp(_diffHpp) + ')</p>' : '') + '</div>' +
           '<div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5"><p class="text-[10px] text-emerald-700">Laba Kotor (' + totPct.toFixed(1) + '%)</p><p class="text-sm font-bold text-emerald-800 vs-num">' + fmtRp(totLaba) + '</p></div>';
       }
       if (!rows.length) {
