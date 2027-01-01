@@ -19676,10 +19676,10 @@
               });
               if (!window.APP_DATA.aging) window.APP_DATA.aging = {};
               window.APP_DATA.aging.hutang = [
-                { label: '0–30 Hari', cnt: apB0.cnt, amt: apB0.amt },
-                { label: '31–60 Hari', cnt: apB1.cnt, amt: apB1.amt },
-                { label: '61–90 Hari', cnt: apB2.cnt, amt: apB2.amt },
-                { label: '> 90 Hari', cnt: apB3.cnt, amt: apB3.amt }
+                { label: '0–30 Hari', count: apB0.cnt, total: apB0.amt },
+                { label: '31–60 Hari', count: apB1.cnt, total: apB1.amt },
+                { label: '61–90 Hari', count: apB2.cnt, total: apB2.amt },
+                { label: '>90 Hari', count: apB3.cnt, total: apB3.amt }
               ];
               const hSum = document.getElementById('hutangSummaryText');
               if (hSum && typeof fmtRp === 'function') {
@@ -20190,7 +20190,7 @@
           const [invRes, ordRes, purRes, tbRes, astRes, akRes, katRes, varRes, perRes, mtrRes, tmRes, rslRes, fgRes, audRes, bghRes, fgrRes] = await Promise.all([
             fetch(cfg.url + '/rest/v1/inventory_items?select=sku,item_name,category,unit,stock_qty,avg_cost&is_active=eq.true&order=item_name.asc', { headers }),
             fetch(cfg.url + '/rest/v1/orders?select=order_no,order_date,mitra_asal,mitra_tujuan,customer_name,product_name,variant,size_ml,qty,unit_price,discount,shipping_cost,total_amount,hpp_total,status,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers }),
-            fetch(cfg.url + '/rest/v1/purchases?select=purchase_no,purchase_date,supplier_name,payment_method,subtotal,discount,shipping_cost,total_amount,notes,status&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers }),
+            fetch(cfg.url + '/rest/v1/purchases?select=purchase_no,purchase_date,supplier_name,payment_method,subtotal,discount,shipping_cost,total_amount,notes&period_code=eq.' + encodeURIComponent(period) + '&order=id.desc&limit=500', { headers }),
             fetch(cfg.url + '/rest/v1/v_trial_balance?period_code=eq.' + encodeURIComponent(period) + '&order=account_code.asc', { headers }),
             fetch(cfg.url + '/rest/v1/assets?select=*&order=kode.asc', { headers }).catch(() => null),
             fetch(cfg.url + '/rest/v1/accounts?select=account_code,account_name,category,normal_balance,is_active&order=account_code.asc', { headers }).catch(() => null),
