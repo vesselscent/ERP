@@ -20554,6 +20554,60 @@
               if (typeof renderCustomerRepeatPanel === 'function') try { renderCustomerRepeatPanel(); } catch (_) {}
               if (typeof renderCriticalStockAlert === 'function') try { renderCriticalStockAlert(); } catch (_) {}
               if (typeof renderStockTable === 'function') try { renderStockTable(); } catch (_) {}
+              // Agregasi Awal / Masuk / Keluar / Adjustment langsung dari movement_stok Supabase
+              (async function() {
+                try {
+                  const mvRows = await window.vsFetchAllSbRows_(
+                    cfg.url + '/rest/v1/movement_stok?select=sku,move_type,qty,unit_cost,notes&period_code=eq.' + encodeURIComponent(period),
+                    headers,
+                    1000
+                  );
+                  if (!Array.isArray(mvRows) || !Array.isArray(window.APP_DATA.allStock)) return;
+                  const agg = {};
+                  mvRows.forEach(m => {
+                    const k = String(m.sku || '').trim().toUpperCase();
+                    if (!k) return;
+                    if (!agg[k]) agg[k] = { masuk: 0, masukNilai: 0, keluar: 0, keluarNilai: 0, adjQty: 0, adjNilai: 0 };
+                    const q = Number(m.qty || 0);
+                    const uc = Number(m.unit_cost || 0);
+                    const mt = String(m.move_type || '').toUpperCase();
+                    const isAdj = mt === 'ADJ' || /penyesuaian|opname|adjust/i.test(String(m.notes || ''));
+                    if (isAdj) {
+                      const isNeg = q < 0 || /penyesuaian\s*-|opname\s*-|\bkurang\b/i.test(String(m.notes || ''));
+                      const signed = isNeg ? -Math.abs(q) : Math.abs(q);
+                      agg[k].adjQty += signed;
+                      agg[k].adjNilai += signed * uc;
+                    } else if (mt === 'OUT' || q < 0) {
+                      const absQ = Math.abs(q);
+                      agg[k].keluar += absQ;
+                      agg[k].keluarNilai += absQ * uc;
+                    } else {
+                      const absQ = Math.abs(q);
+                      agg[k].masuk += absQ;
+                      agg[k].masukNilai += absQ * uc;
+                    }
+                  });
+                  window.APP_DATA.allStock.forEach(s => {
+                    const k = String(s.kode || '').trim().toUpperCase();
+                    const a = agg[k] || { masuk: 0, masukNilai: 0, keluar: 0, keluarNilai: 0, adjQty: 0, adjNilai: 0 };
+                    const avg = Number(s.avg || s.avgCost || 0);
+                    const masuk = Math.round(a.masuk * 100) / 100;
+                    const keluar = Math.round(a.keluar * 100) / 100;
+                    const adjQty = Math.round(a.adjQty * 100) / 100;
+                    const stok = Number(s.stok || 0);
+                    const awal = Math.round((stok - (masuk - keluar + adjQty)) * 100) / 100;
+                    s.masuk = masuk;
+                    s.masukNilai = Math.round(a.masukNilai || (masuk * avg));
+                    s.keluar = keluar;
+                    s.keluarNilai = Math.round(a.keluarNilai || (keluar * avg));
+                    s.adjQty = adjQty;
+                    s.adjNilai = Math.round(a.adjNilai || (adjQty * avg));
+                    s.awal = awal;
+                    s.awalNilai = Math.round(awal * avg);
+                  });
+                  if (typeof renderStockTable === 'function') try { renderStockTable(); } catch (_) {}
+                } catch (_) {}
+              })();
             }
           }
           if (ordRes.ok) {
