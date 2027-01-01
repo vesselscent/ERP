@@ -8834,7 +8834,7 @@
             res = await fetch(url2, { headers });
             rows = res.ok ? await res.json().catch(() => []) : [];
           }
-          window._SB_ORDERS_ARCHIVE_CACHE_[pc] = Array.isArray(rows) ? rows.map(r => {
+          window._SB_ORDERS_ARCHIVE_CACHE_[pc] = Array.isArray(rows) ? rows.filter(r => String(r.status || '').toUpperCase() !== 'VOID').map(r => {
             if (typeof window._sbOrdToApp_ === 'function') return window._sbOrdToApp_(r);
             const _d = String(r.order_date || '');
             const _ym = _d.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -8903,14 +8903,15 @@
       const doneSet = new Set(((APP_DATA && Array.isArray(APP_DATA.prodDoneNos)) ? APP_DATA.prodDoneNos : []).map(Number));
       const shipSet = new Set(((APP_DATA && Array.isArray(APP_DATA.shipDoneNos)) ? APP_DATA.shipDoneNos : []).map(Number));
       const q = ((document.getElementById('salesListSearch') || {}).value || '').trim().toLowerCase();
-      const filtered = all.filter(o => {
+      const _activeOnly = all.filter(o => String((o && o.status) || '').toUpperCase() !== 'VOID');
+      const filtered = _activeOnly.filter(o => {
         if (!q) return true;
         return ('#' + o.no + ' ' + o.pembeli + ' ' + o.penjual + ' ' + o.deskripsi + ' ' + o.pembayaran + ' ' + o.catatan).toLowerCase().indexOf(q) !== -1;
       });
       if (sumEl) {
         const scopeNote = scopedNames ? (' • Khusus akun: ' + (CURRENT_USER.timPenjual || CURRENT_USER.nama || CURRENT_USER.username)) : '';
         const pLbl = (viewP === '__ACTIVE__') ? actP : ('Arsip ' + viewP);
-        sumEl.textContent = filtered.length + ' pesanan ditampilkan dari ' + all.length + ' order (' + pLbl + ')' + scopeNote;
+        sumEl.textContent = filtered.length + ' pesanan ditampilkan dari ' + _activeOnly.length + ' order (' + pLbl + ')' + scopeNote;
       }
       if (!filtered.length) {
         const emptyMsg = viewP === '__ACTIVE__'
