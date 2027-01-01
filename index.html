@@ -1698,7 +1698,7 @@
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 class="text-sm font-bold text-slate-900">Trend Historis &amp; Performa</h3>
-              <p class="text-[11px] text-slate-500">Data historis <span class="font-semibold">May&ndash;Nov 2026</span> (tab <code>Trend_Historis</code>) + <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold text-[10px]">Des-26 LIVE</span></p>
+              <p class="text-[11px] text-slate-500">Data historis <span class="font-semibold">May&ndash;Nov 2026</span> (tab <code>Trend_Historis</code>) + <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold text-[10px]" id="dashTrendLiveBadge">Jan-27 LIVE</span></p>
             </div>
             <button onclick="doExport('TREND')" class="px-3 py-2 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center gap-1.5">
               <span>&#128229;</span><span>Export CSV Trend</span>
@@ -1755,7 +1755,7 @@
               <button onclick="switchTrendTab('neraca')" data-trend="neraca" class="trend-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border text-slate-600">Neraca</button>
               <button onclick="switchTrendTab('seller')" data-trend="seller" class="trend-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border text-slate-600">Kontribusi Penjual</button>
             </div>
-            <p class="text-[11px] text-slate-400">Geser tabel ke kanan pada layar kecil &bull; Kolom <strong class="text-slate-600">Des-26</strong> otomatis live</p>
+            <p class="text-[11px] text-slate-400">Geser tabel ke kanan pada layar kecil &bull; Kolom <strong class="text-slate-600" id="dashTrendLiveHint">Jan-27</strong> otomatis live</p>
           </div>
           <div id="trendTableWrap" class="overflow-x-auto rounded-xl border border-slate-200"></div>
         </div>
@@ -5694,9 +5694,9 @@
 
       // KPI Dashboard
       document.getElementById('kpiGrid').innerHTML = [
-        ['Penjualan', fmtRp(k.penjualan), k.totalOrder + ' order'],
-        ['Laba Kotor', fmtRp(k.labaKotor), 'Margin ' + (k.marginKotor * 100).toFixed(1) + '%'],
-        ['Laba Bersih', fmtRp(k.labaBersih), 'Beban ' + fmtRp(k.bebanOps)],
+        ['Penjualan', fmtRp(k.penjualan), Number(k.totalOrder || 0) + ' order'],
+        ['Laba Kotor', fmtRp(k.labaKotor), 'Margin ' + (Number(k.penjualan || 0) > 0 ? ((Number(k.labaKotor || 0) / Number(k.penjualan || 0)) * 100) : (isFinite(Number(k.marginKotor)) ? Number(k.marginKotor) * 100 : 0)).toFixed(1) + '%'],
+        ['Laba Bersih', fmtRp(k.labaBersih), 'Beban ' + fmtRp(k.bebanOps !== undefined ? k.bebanOps : (k.beban || 0))],
         ['Total Pembelian', fmtRp(k.totalPembelian), 'Diskon ' + fmtRp(k.diskonPembelian)],
         ['ShopeePay', fmtRp(k.shopeePay), 'SeaBank ' + fmtRp(k.seaBank)],
         ['Piutang', fmtRp(k.piutang), 'SPayLater ' + fmtRp(k.spayLater)],
@@ -7983,6 +7983,13 @@
     }
 
     function renderTrend() {
+      try {
+        const _ap = (typeof window._ACTIVE_PERIOD_LABEL_ === 'string' && window._ACTIVE_PERIOD_LABEL_) ? window._ACTIVE_PERIOD_LABEL_ : 'JAN-27';
+        const _apM = String(_ap).toUpperCase().match(/^([A-Z]{3})-(\d{2})$/);
+        const _apLbl = _apM ? (_apM[1].charAt(0) + _apM[1].slice(1).toLowerCase() + '-' + _apM[2]) : _ap;
+        const _lb = document.getElementById('dashTrendLiveBadge'); if (_lb) _lb.textContent = _apLbl + ' LIVE';
+        const _lh = document.getElementById('dashTrendLiveHint'); if (_lh) _lh.textContent = _apLbl;
+      } catch (_) {}
       const rows = (APP_DATA && Array.isArray(APP_DATA.trendData)) ? APP_DATA.trendData : [];
       if (!rows.length) return;
 
@@ -20358,7 +20365,8 @@
         // Sinkronkan APP_DATA.kpi, Trend live row, CaLK, Mitra/Kerjasama & TaxRecap agar 1 sumber kebenaran!
         if (typeof APP_DATA !== 'undefined' && APP_DATA) {
           APP_DATA.kpi = Object.assign({}, APP_DATA.kpi || {}, {
-            penjualan: pjl, hpp: hpp, labaKotor: lk, beban: bbn, pendLuar: pl, bebanLain: bl, labaBersih: lb,
+            penjualan: pjl, totalOrder: ordCnt, hpp: hpp, labaKotor: lk, marginKotor: (pjl > 0 ? (lk / pjl) : 0),
+            beban: bbn, bebanOps: bbn, pendLuar: pl, bebanLain: bl, labaBersih: lb,
             totalPembelian: totBeli, diskonPembelian: diskBeli,
             shopeePay: shopee, seaBank: seabank, piutang: piutang,
             spayLater: spay, kredivo: Number(byCode['212009'] || 0), piutangPengurus: Number(byCode['112030'] || 0), cadanganRusak: Number(byCode['212012'] || 0), persediaan: persediaan, alatPerlengkapan: alat
@@ -21006,12 +21014,14 @@
                 modal: (() => {
                   const _tb = Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length ? window._SB_TB_CACHE_ : ((window.APP_DATA && Array.isArray(window.APP_DATA.tbRows)) ? window.APP_DATA.tbRows : []);
                   const _r = _tb.find(x => String(x.account_code || x.akun || '').trim() === '320000');
-                  return _r ? Number(_r.ending_balance !== undefined ? _r.ending_balance : (_r.akhir !== undefined ? _r.akhir : (_r.saldoAkhir || 0))) : 0;
+                  const _v = _r ? Number(_r.ending_balance !== undefined ? _r.ending_balance : (_r.akhir !== undefined ? _r.akhir : (_r.saldoAkhir || 0))) : 0;
+                  return -_v;
                 })(),
                 labaDitahan: (() => {
                   const _tb = Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length ? window._SB_TB_CACHE_ : ((window.APP_DATA && Array.isArray(window.APP_DATA.tbRows)) ? window.APP_DATA.tbRows : []);
                   const _r = _tb.find(x => String(x.account_code || x.akun || '').trim() === '320001');
-                  return _r ? Number(_r.ending_balance !== undefined ? _r.ending_balance : (_r.akhir !== undefined ? _r.akhir : (_r.saldoAkhir || 0))) : 0;
+                  const _v = _r ? Number(_r.ending_balance !== undefined ? _r.ending_balance : (_r.akhir !== undefined ? _r.akhir : (_r.saldoAkhir || 0))) : 0;
+                  return -_v;
                 })(),
                 sellerOmzet: sellerOmzet,
                 sellerBagiHasil: sellerBagiHasil,
@@ -21021,9 +21031,77 @@
                 maulidyaBagiHasil: Number(_maulKey ? sellerBagiHasil[_maulKey] : 0),
                 isLive: true
               };
+              // Pastikan periode sebelumnya (mis. DES-26) ikut tampil meski belum ada baris di monthly_trends
+              const _pNamesId = ['JAN','FEB','MAR','APR','MEI','JUN','JUL','AGU','SEP','OKT','NOV','DES'];
+              const _pCurMatch = String(period || '').toUpperCase().match(/^([A-Z]{3})-(\d{2})$/);
+              if (_pCurMatch) {
+                const _curIdx = _pMonthOrder[_pCurMatch[1]] || 0;
+                if (_curIdx >= 1 && _curIdx <= 12) {
+                  const _prevIdx = _curIdx === 1 ? 12 : _curIdx - 1;
+                  const _prevYr = _curIdx === 1 ? (Number(_pCurMatch[2]) - 1) : Number(_pCurMatch[2]);
+                  const _prevCode = _pNamesId[_prevIdx - 1] + '-' + String(_prevYr).padStart(2, '0');
+                  if (!mapped.some(r => r.periodCode === _prevCode)) {
+                    try {
+                      const _prTbRes = await fetch(cfg.url + '/rest/v1/v_trial_balance?period_code=eq.' + encodeURIComponent(_prevCode) + '&order=account_code.asc', { headers });
+                      if (_prTbRes && _prTbRes.ok) {
+                        const _prTb = await _prTbRes.json().catch(() => []);
+                        if (Array.isArray(_prTb) && _prTb.length) {
+                          let _pPjl = 0, _pHpp = 0, _pBbn = 0, _pPl = 0, _pBl = 0, _pAlat = 0;
+                          const _pBy = {};
+                          _prTb.forEach(x => {
+                            const _cd = String(x.account_code || '').trim();
+                            const _d = Number(x.total_debit || 0), _c = Number(x.total_credit || 0);
+                            const _end = Number(x.ending_balance || 0);
+                            const _nrm = String(x.normal_balance || 'D').toUpperCase();
+                            const _mut = _nrm === 'K' ? (_c - _d) : (_d - _c);
+                            const _cat = String(x.category || '').toUpperCase();
+                            const _nm = String(x.account_name || '').toUpperCase();
+                            _pBy[_cd] = _end;
+                            if (_cat === 'PENDAPATAN') _pPjl += _mut;
+                            else if (_cat === 'HPP') _pHpp += _mut;
+                            else if (_cat === 'BEBAN') _pBbn += _mut;
+                            else if (_cat === 'LAINNYA') { if (_nrm === 'K') _pPl += _mut; else _pBl += _mut; }
+                            if ((_cat === 'ASET' && _nm.indexOf('ALAT PERLENGKAPAN') !== -1 && _nm.indexOf('AKUM') === -1) || _cd === '120001') _pAlat += _end;
+                          });
+                          const _pLk = _pPjl - _pHpp;
+                          const _pLb = _pLk - _pBbn + _pPl - _pBl;
+                          const _pSh = Number(_pBy['112010'] || 0), _pSb = Number(_pBy['112001'] || 0);
+                          const _pPiu = Number(_pBy['112021'] || 0), _pPers = Number(_pBy['110000'] || 0);
+                          mapped.push({
+                            periodCode: _prevCode,
+                            periode: _pLabel(_prevCode),
+                            penjualan: _pPjl,
+                            hpp: _pHpp,
+                            labaKotor: _pLk,
+                            marginPct: _pPjl > 0 ? (_pLk / _pPjl) * 100 : 0,
+                            bebanOps: _pBbn,
+                            pendLuar: _pPl,
+                            bebanLain: _pBl,
+                            labaBersih: _pLb,
+                            kasSetara: _pSh + _pSb + _pPiu,
+                            shopeePay: _pSh + _pSb,
+                            piutang: _pPiu,
+                            persediaan: _pPers,
+                            totalAset: _pSh + _pSb + _pPiu + _pPers + _pAlat,
+                            modal: -Number(_pBy['320000'] || 0),
+                            labaDitahan: -Number(_pBy['320001'] || 0),
+                            noviOmzet: 0,
+                            maulidyaOmzet: 0,
+                            noviBagiHasil: 0,
+                            maulidyaBagiHasil: 0,
+                            isLive: false
+                          });
+                          mapped.sort((a, b) => _pRank(a.periodCode) - _pRank(b.periodCode));
+                        }
+                      }
+                    } catch (_) {}
+                  }
+                }
+              }
               const liveIdx = mapped.findIndex(r => r.periodCode === period);
               if (liveIdx >= 0) mapped[liveIdx] = Object.assign(mapped[liveIdx], liveRow);
               else if (Number(liveRow.penjualan || 0) > 0 || Number(liveRow.persediaan || 0) > 0) mapped.push(liveRow);
+              mapped.sort((a, b) => _pRank(a.periodCode) - _pRank(b.periodCode));
               window.APP_DATA.trendData = mapped;
               if (typeof renderTrend === 'function') try { renderTrend(); } catch (_) {}
               // 14. Sync Tax Recap (PP 20/2026: WP OP bebas PPh Final s/d Rp500.000.000/tahun)
