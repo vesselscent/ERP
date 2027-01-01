@@ -3539,6 +3539,15 @@
               </div>
               <button id="juBtn" onclick="saveManualJournal()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs disabled:opacity-50">Posting Jurnal Umum</button>
             </div>
+            <div class="pt-4 border-t border-slate-200 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <h4 class="text-xs font-bold text-slate-900">Daftar Jurnal Umum Periode Aktif</h4>
+                <button type="button" onclick="if(typeof window.vsLoadManualJournalList_==='function')window.vsLoadManualJournalList_()" class="px-2.5 py-1 rounded-lg border bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-50">&#8635; Refresh</button>
+              </div>
+              <div id="juRecentWrap" class="overflow-x-auto rounded-xl border border-slate-200">
+                <div class="p-4 text-center text-xs text-slate-400">Klik Refresh untuk memuat daftar jurnal umum dari Supabase.</div>
+              </div>
+            </div>
           </div>
 
           <!-- Tutup Buku Bulanan -->
@@ -9201,7 +9210,7 @@
         setRcptBanner('Popup browser diblokir. Silakan klik "Simpan Gambar (PNG)" saja.', true);
         return;
       }
-      w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Struk ' + escHtml(rcpt.no) + '</title></head><body style="margin:0;text-align:center;background:#fff;"><img src="' + CURRENT_RECEIPT_DATA_URL + '" style="max-width:300px;width:100%;" onload="window.print()" /></body></html>');
+      w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Struk ' + escHtml(rcpt.no) + '</title></head><body style="margin:0;text-align:center;background:#fff;"><img src="' + CURRENT_RECEIPT_DATA_URL + '" style="max-width:300px;width:100%;" onload="window.print()" /><script>window.print();<\/script></body></html>');
       w.document.close();
     }
 
@@ -11860,6 +11869,36 @@
       });
       const btn = document.getElementById('jrSaveEditBtn');
       if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+      const _eSbPub = localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_;
+      const _eSbTok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1');
+      if (_eSbPub && _eSbTok && typeof window.vsSbCallRpc_ === 'function' && (typeof isDemoMode_ !== 'function' || !isDemoMode_())) {
+        window.vsSbCallRpc_('update_journal_by_ref', {
+          p_ref_no: JR_STATE.ref,
+          p_period_code: (typeof activePeriod === 'function') ? activePeriod() : 'DES-26',
+          p_rows: edited.map(r => ({
+            entry_date: r.date,
+            account_code: String(r.akun || '').trim(),
+            description: String(r.ket || ''),
+            debit: Number(r.debit || 0),
+            credit: Number(r.credit || 0),
+            pihak: String(r.pihak || '')
+          })),
+          p_actor: (CURRENT_USER && CURRENT_USER.email) || 'admin'
+        }).then(r => {
+          if (btn) { btn.disabled = false; btn.textContent = 'Simpan Perubahan'; }
+          JR_STATE.editing = false;
+          if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+          if (typeof window.vsHydrateFastFromSupabase_ === 'function') setTimeout(() => window.vsHydrateFastFromSupabase_(), 150);
+          openJournalReviewModal(JR_STATE.ref);
+          const _glEl = document.getElementById('acc-gl');
+          if (_glEl && !_glEl.classList.contains('hidden') && typeof loadFullGLTable === 'function') setTimeout(() => loadFullGLTable(true), 250);
+          showToast('Jurnal ' + JR_STATE.ref + ' diperbarui di Supabase (' + (r.ms || 0) + ' ms).', false);
+        }).catch(err => {
+          if (btn) { btn.disabled = false; btn.textContent = 'Simpan Perubahan'; }
+          showToast('Gagal update jurnal Supabase: ' + ((err && err.message) || err), true);
+        });
+        return;
+      }
       google.script.run
         .withSuccessHandler(res => {
           if (btn) { btn.disabled = false; btn.textContent = 'Simpan Perubahan'; }
@@ -13896,6 +13935,20 @@
       if (blockIfDemo_()) return;
       const ok = await vsConfirm('Hapus role "' + roleKey + '"?', 'Hapus Role');
       if (!ok) return;
+      const _rSbPub = localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_;
+      const _rSbTok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1');
+      if (_rSbPub && _rSbTok && typeof window.vsSbCallRpc_ === 'function') {
+        try {
+          const r = await window.vsSbCallRpc_('erp_delete_role', { p_code: String(roleKey || '').trim().toUpperCase() });
+          ROLES_CACHE = (ROLES_CACHE || []).filter(x => String(x.roleKey || x.code || '').toUpperCase() !== String(roleKey || '').toUpperCase());
+          if (typeof renderRolesTable === 'function') renderRolesTable();
+          if (typeof syncUserRoleDropdown === 'function') syncUserRoleDropdown();
+          showToast('Role "' + roleKey + '" dihapus dari Supabase (' + (r.ms || 0) + ' ms).', false);
+        } catch (err) {
+          showToast('Gagal hapus role: ' + ((err && err.message) || err), true);
+        }
+        return;
+      }
       google.script.run
         .withSuccessHandler(res => {
           ROLES_CACHE = res.roles || [];
@@ -16652,6 +16705,24 @@
       if (!(await vsConfirm('Hapus seluruh baris jurnal dengan No. Ref "' + ref + '" dari General Ledger? Trial Balance akan otomatis disinkronkan.'))) return;
       const btn = document.getElementById('jrDelBtn');
       const locked = (typeof vsStartLoader === 'function') ? vsStartLoader(btn, 'Menghapus...') : null;
+      const _dSbPub = localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_;
+      const _dSbTok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1');
+      if (_dSbPub && _dSbTok && typeof window.vsSbCallRpc_ === 'function' && (typeof isDemoMode_ !== 'function' || !isDemoMode_())) {
+        try {
+          const r = await window.vsSbCallRpc_('delete_journal_by_ref', { p_ref_no: ref, p_actor: (CURRENT_USER && CURRENT_USER.email) || 'admin' });
+          if (typeof vsStopLoader === 'function') vsStopLoader(locked, 'Hapus Jurnal');
+          if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
+          if (typeof closeJournalReviewModal === 'function') closeJournalReviewModal();
+          if (typeof window.vsHydrateFastFromSupabase_ === 'function') setTimeout(() => window.vsHydrateFastFromSupabase_(), 150);
+          const _glEl = document.getElementById('acc-gl');
+          if (_glEl && !_glEl.classList.contains('hidden') && typeof loadFullGLTable === 'function') setTimeout(() => loadFullGLTable(true), 250);
+          showToast('Jurnal ' + ref + ' dihapus dari Supabase (' + (r.ms || 0) + ' ms).');
+        } catch (err) {
+          if (typeof vsStopLoader === 'function') vsStopLoader(locked, 'Hapus Jurnal');
+          showToast('Gagal hapus jurnal Supabase: ' + ((err && err.message) || err), true);
+        }
+        return;
+      }
       google.script.run
         .withSuccessHandler(res => {
           if (typeof vsStopLoader === 'function') vsStopLoader(locked, 'Hapus Jurnal');
@@ -20394,7 +20465,8 @@
                     const qty = Number(hit.stock_qty || 0);
                     const avg = Number(hit.avg_cost || 0);
                     s.stok = qty; s.saldoAkhir = qty; s.sisa = qty;
-                    s.avgCost = avg; s.harga = avg;
+                    s.avg = avg; s.avgCost = avg; s.harga = avg;
+                    s.nilai = Math.round(qty * avg * 100) / 100;
                     s.nilaiSisa = Math.round(qty * avg);
                     s.nilaiAkhir = Math.round(qty * avg);
                     s.status = qty < 0 ? 'KURANG' : (qty === 0 ? 'KOSONG' : 'AMAN');
@@ -20412,7 +20484,8 @@
                     unit: String(x.unit || 'pcs'),
                     awal: 0, masuk: 0, keluar: 0, adjustment: 0,
                     stok: qty, saldoAkhir: qty, sisa: qty,
-                    avgCost: avg, harga: avg,
+                    avg: avg, avgCost: avg, harga: avg,
+                    nilai: Math.round(qty * avg * 100) / 100,
                     nilaiSisa: Math.round(qty * avg),
                     nilaiAkhir: Math.round(qty * avg),
                     status: qty < 0 ? 'KURANG' : (qty === 0 ? 'KOSONG' : 'AMAN')
@@ -21761,6 +21834,104 @@
     };
   })();
   </script>
+
+
+<script>
+window.vsLoadManualJournalList_ = async function() {
+  const wrap = document.getElementById('juRecentWrap');
+  if (!wrap) return;
+  const pub = localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_;
+  const tok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1');
+  if (!pub || !tok) {
+    wrap.innerHTML = '<div class="p-4 text-center text-xs text-slate-400">Belum terhubung ke Supabase.</div>';
+    return;
+  }
+  const url = (localStorage.getItem('vs_sb_url_v1') || window.VS_DEFAULT_SB_URL_ || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
+  const period = String(window._ACTIVE_PERIOD_LABEL_ || 'DES-26').trim().toUpperCase().replace(/\s*•\s*CLOSED$/i, '');
+  wrap.innerHTML = '<div class="p-4 text-center text-xs text-slate-400">Memuat jurnal umum ' + escHtml(period) + '...</div>';
+  try {
+    const res = await fetch(url + '/rest/v1/general_ledger?select=id,entry_date,ref_no,account_code,description,debit,credit,source_module&period_code=eq.' + encodeURIComponent(period) + '&source_module=in.(MANUAL,JURNAL_UMUM,JU)&order=id.desc&limit=200', {
+      headers: { 'apikey': pub, 'Authorization': 'Bearer ' + tok }
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const groups = {};
+    (Array.isArray(data) ? data : []).forEach(r => {
+      const k = String(r.ref_no || 'NO-REF');
+      if (!groups[k]) groups[k] = { ref: k, date: String(r.entry_date || '').slice(0, 10), desc: r.description || '', debit: 0, credit: 0, lines: 0 };
+      groups[k].debit += Number(r.debit || 0);
+      groups[k].credit += Number(r.credit || 0);
+      groups[k].lines += 1;
+    });
+    const list = Object.values(groups);
+    if (!list.length) {
+      wrap.innerHTML = '<div class="p-4 text-center text-xs text-slate-400">Belum ada jurnal umum manual pada periode ' + escHtml(period) + '.</div>';
+      return;
+    }
+    wrap.innerHTML = '<table class="w-full text-xs text-left"><thead class="bg-slate-50 text-slate-600 border-b"><tr>' +
+      '<th class="px-2.5 py-2 whitespace-nowrap">Tgl</th><th class="px-2.5 py-2 whitespace-nowrap">No. Ref</th>' +
+      '<th class="px-2.5 py-2">Keterangan</th><th class="px-2.5 py-2 text-right whitespace-nowrap">Debit</th>' +
+      '<th class="px-2.5 py-2 text-right whitespace-nowrap">Credit</th></tr></thead><tbody class="divide-y">' +
+      list.map(g => '<tr class="hover:bg-slate-50">' +
+        '<td class="px-2.5 py-1.5 whitespace-nowrap">' + escHtml(g.date) + '</td>' +
+        '<td class="px-2.5 py-1.5 whitespace-nowrap"><button type="button" class="text-indigo-700 font-bold hover:underline" onclick="openJournalReviewModal(\'' + escHtml(g.ref).replace(/'/g, '') + '\')">' + escHtml(g.ref) + '</button></td>' +
+        '<td class="px-2.5 py-1.5 text-slate-600">' + escHtml(g.desc) + ' <span class="text-[10px] text-slate-400">(' + g.lines + ' baris)</span></td>' +
+        '<td class="px-2.5 py-1.5 text-right whitespace-nowrap">' + fmtRp(g.debit) + '</td>' +
+        '<td class="px-2.5 py-1.5 text-right whitespace-nowrap">' + fmtRp(g.credit) + '</td></tr>').join('') +
+      '</tbody></table>';
+  } catch (err) {
+    wrap.innerHTML = '<div class="p-4 text-center text-xs text-rose-600">Gagal memuat: ' + escHtml((err && err.message) || err) + '</div>';
+  }
+};
+
+window.vsSyncMasterDataFromSb_ = async function() {
+  const pub = localStorage.getItem('vs_sb_pub_v1') || window.VS_DEFAULT_SB_PUB_KEY_;
+  const tok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1');
+  if (!pub || !tok) return;
+  const url = (localStorage.getItem('vs_sb_url_v1') || window.VS_DEFAULT_SB_URL_ || 'https://vidmqwipgspjjbhciwdw.supabase.co').replace(/\/+$/, '');
+  const headers = { 'apikey': pub, 'Authorization': 'Bearer ' + tok };
+  try {
+    const [tmR, rslR] = await Promise.all([
+      fetch(url + '/rest/v1/team_members?select=nama,status,brand_name,logo_data&order=nama.asc', { headers }).catch(() => null),
+      fetch(url + '/rest/v1/resellers?select=penjual,nama&order=penjual.asc,nama.asc', { headers }).catch(() => null)
+    ]);
+    const tmBox = document.getElementById('teamListBox');
+    if (tmR && tmR.ok && tmBox) {
+      const tms = await tmR.json().catch(() => []);
+      if (Array.isArray(tms) && tms.length) {
+        if (window.APP_DATA) {
+          window.APP_DATA.teamList = tms.map(t => t.nama);
+          window.APP_DATA.teamBranding = tms.map(t => ({ nama: t.nama, status: t.status || 'AKTIF', brandName: t.brand_name || 'Vessel Scent', logoData: t.logo_data || '' }));
+        }
+        tmBox.innerHTML = tms.map(t => {
+          const isInact = String(t.status || 'AKTIF').toUpperCase() !== 'AKTIF';
+          const safeT = escHtml(t.nama).replace(/'/g, '');
+          return '<div class="flex justify-between items-center gap-2 bg-slate-50 rounded-xl px-3 py-2">' +
+            '<div><b>' + escHtml(t.nama) + '</b> <span class="ml-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full ' + (isInact ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700') + '">' + (isInact ? 'INAKTIF' : 'AKTIF') + '</span>' +
+            '<span class="block text-[10px] text-slate-500">Brand struk: ' + escHtml(t.brand_name || 'Vessel Scent') + '</span></div>' +
+            '<button type="button" onclick="openTeamBrandModal(\'' + safeT + '\')" class="px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-bold">Branding</button></div>';
+        }).join('');
+      }
+    }
+    const rBox = document.getElementById('resListBox');
+    if (rslR && rslR.ok && rBox) {
+      const rsls = await rslR.json().catch(() => []);
+      if (Array.isArray(rsls) && rsls.length) {
+        if (window.APP_DATA) window.APP_DATA.resellerEntries = rsls;
+        rBox.innerHTML = rsls.map(r => '<div class="flex justify-between items-center bg-slate-50 rounded-xl px-3 py-1.5 text-xs"><span><b>' + escHtml(r.nama) + '</b> <span class="text-slate-400">(' + escHtml(r.penjual) + ')</span></span></div>').join('');
+      }
+    }
+  } catch (_) {}
+};
+
+document.addEventListener('click', function(e) {
+  const b = e.target && e.target.closest ? e.target.closest('button') : null;
+  if (!b) return;
+  const oc = String(b.getAttribute('onclick') || '');
+  if (oc.indexOf("'ju'") !== -1) setTimeout(function() { if (typeof window.vsLoadManualJournalList_ === 'function') window.vsLoadManualJournalList_(); }, 120);
+  if (oc.indexOf("master") !== -1 || oc.indexOf("switchMasterTab") !== -1) setTimeout(function() { if (typeof window.vsSyncMasterDataFromSb_ === 'function') window.vsSyncMasterDataFromSb_(); }, 120);
+});
+</script>
 
 </body>
 </html>
