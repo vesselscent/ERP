@@ -10068,10 +10068,9 @@
       const _totVal = all.reduce((s, x) => s + Number(x.total || 0), 0);
       const _dskVal = all.reduce((s, x) => s + Number(x.diskon || 0), 0);
       const _ptEl = document.getElementById('purTotalText');
-      if (_ptEl && viewP !== '__ACTIVE__') _ptEl.textContent = fmtRp(_totVal);
-      else if (_ptEl && all.length === 0) _ptEl.textContent = 'Rp0';
+      if (_ptEl) _ptEl.textContent = fmtRp(_totVal);
       const _pdEl = document.getElementById('purDiskonText');
-      if (_pdEl && viewP !== '__ACTIVE__') _pdEl.textContent = fmtRp(_dskVal);
+      if (_pdEl) _pdEl.textContent = fmtRp(_dskVal);
       const q = ((document.getElementById('purListSearch') || {}).value || '').trim().toLowerCase();
       const filtered = all.filter(p => {
         if (!q) return true;
