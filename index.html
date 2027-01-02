@@ -18661,6 +18661,9 @@
                 if (it.isRefill && !/refil+l?|tanpa\s*botol|no\s*botol|isi\s*ulang/i.test(_itemNote)) {
                   _itemNote = (_itemNote ? _itemNote + '; ' : '') + 'Refill (no botol)';
                 }
+                if (!isBonus && debitAcc === '112021' && totalDiterima > 0 && !/BELUM\s*BAYAR|PIUTANG|UNPAID/i.test(_itemNote)) {
+                  _itemNote = (_itemNote ? _itemNote + ' | ' : '') + 'BELUM BAYAR';
+                }
 
                 const r = await window.vsSbCallRpc_('post_order_atomic', {
                   p_order: {
