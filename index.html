@@ -18851,13 +18851,10 @@
                       });
                       APP_DATA.stockCounts = cnt;
                       APP_DATA.alertList = alerts;
-                      const badges = document.querySelectorAll('#stockSummaryCards > div, #stockCards > div');
-                      if (badges.length >= 4) {
-                        const vals = [cnt.AMAN, cnt.MENIPIS, cnt.KOSONG, cnt.KURANG];
-                        badges.forEach((b, i) => {
-                          const p = b.querySelector('p:last-child, .text-2xl, .font-bold:last-child');
-                          if (p && vals[i] !== undefined) p.textContent = String(vals[i]);
-                        });
+                      const _scHostA = document.getElementById('stockSummaryCards');
+                      if (_scHostA) {
+                        _scHostA.innerHTML = [['AMAN', cnt.AMAN, 'text-emerald-700'], ['MENIPIS', cnt.MENIPIS, 'text-amber-600'], ['KOSONG', cnt.KOSONG, 'text-rose-700'], ['KURANG', cnt.KURANG, 'text-rose-700']]
+                          .map(x => '<div class="bg-white rounded-2xl border p-3"><p class="text-xs text-slate-500">' + x[0] + '</p><p class="text-2xl font-bold ' + x[2] + '">' + (Number(x[1]) || 0) + '</p></div>').join('');
                       }
                       if (typeof renderCriticalStockAlert === 'function') try { renderCriticalStockAlert(); } catch (_) {}
           if (typeof renderStockTable === 'function') try { renderStockTable(); } catch (_) {}
@@ -20024,12 +20021,10 @@
             if (cnt[st] !== undefined) cnt[st]++;
           });
           window.APP_DATA.stockCounts = cnt;
-          const cards = document.querySelectorAll('#stockSummaryCards > div, #stockCards > div');
-          if (cards.length >= 4) {
-            [cnt.AMAN, cnt.MENIPIS, cnt.KOSONG, cnt.KURANG].forEach((val, i) => {
-              const p = cards[i].querySelector('p:last-child, .text-2xl, .font-bold:last-child');
-              if (p) p.textContent = String(val);
-            });
+          const _scHostB = document.getElementById('stockSummaryCards');
+          if (_scHostB) {
+            _scHostB.innerHTML = [['AMAN', cnt.AMAN, 'text-emerald-700'], ['MENIPIS', cnt.MENIPIS, 'text-amber-600'], ['KOSONG', cnt.KOSONG, 'text-rose-700'], ['KURANG', cnt.KURANG, 'text-rose-700']]
+              .map(x => '<div class="bg-white rounded-2xl border p-3"><p class="text-xs text-slate-500">' + x[0] + '</p><p class="text-2xl font-bold ' + x[2] + '">' + (Number(x[1]) || 0) + '</p></div>').join('');
           }
           if (typeof renderCriticalStockAlert === 'function') try { renderCriticalStockAlert(); } catch (_) {}
           if (typeof renderStockTable === 'function') try { renderStockTable(); } catch (_) {}
