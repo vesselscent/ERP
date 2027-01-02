@@ -14977,7 +14977,7 @@
         <button onclick="document.getElementById('fgAdjModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
       </div>
       <div class="grid grid-cols-2 gap-2 text-xs">
-        <label class="space-y-1"><span class="text-slate-600 font-semibold">Aksi</span><select id="fgAdjMode" onchange="document.getElementById('fgAdjToWrap').classList.toggle('hidden', this.value!=='TRANSFER'); syncFgAdjAromaBySeller_();" class="w-full border rounded-xl px-2.5 py-2 text-sm bg-white"><option value="TRANSFER">Transfer Tim</option><option value="OUT">Kurangi (Terjual/Keluar)</option><option value="IN">Tambah (Opname +)</option></select></label>
+        <label class="space-y-1"><span class="text-slate-600 font-semibold">Aksi</span><select id="fgAdjMode" onchange="document.getElementById('fgAdjToWrap').classList.toggle('hidden', this.value!=='TRANSFER'); syncFgAdjAromaBySeller_();" class="w-full border rounded-xl px-2.5 py-2 text-sm bg-white"><option value="TRANSFER">Transfer Tim</option><option value="OUT">Koreksi Keluar (Non-Jual / Rusak)</option><option value="IN">Tambah (Opname +)</option></select></label>
         <label class="space-y-1"><span class="text-slate-600 font-semibold">Qty (btl)</span><input type="number" id="fgAdjQty" min="1" value="1" class="w-full border rounded-xl px-2.5 py-2 text-sm" /></label>
       </div>
       <div class="grid grid-cols-2 gap-2 text-xs">
@@ -20032,7 +20032,7 @@
               const _fgReqHit = Array.isArray(window._SB_FG_REQ_CACHE_)
                 ? window._SB_FG_REQ_CACHE_.find(rq => String(rq.sku || '').trim().toUpperCase() === String(f.sku || '').trim().toUpperCase() && String(rq.mitra_tujuan || '').trim())
                 : null;
-              const _owner = String(f.tim_penjual || f.mitra_tujuan || f.owner || (_fgReqHit ? _fgReqHit.mitra_tujuan : '') || 'Stok DB').trim() || 'Stok DB';
+              const _owner = String(f.tim_penjual || f.mitra_tujuan || f.owner || (_fgReqHit ? _fgReqHit.mitra_tujuan : '') || 'Novi').trim() || 'Novi';
               return {
                 sku: String(f.sku || ''),
                 aroma: String(f.product_name || f.sku || ''),
@@ -20050,7 +20050,7 @@
             window.APP_DATA.finishedGoods.summaryBySku = _sbFgList;
             const _bySeller = {};
             _sbFgList.forEach(x => {
-              const k = x.timPenjual || 'Stok DB';
+              const k = x.timPenjual || 'Novi';
               if (!_bySeller[k]) _bySeller[k] = { timPenjual: k, totalBotol: 0, totalNilai: 0 };
               _bySeller[k].totalBotol += Number(x.saldo || 0);
               _bySeller[k].totalNilai += Number(x.saldo || 0) * Number(x.hppUnit || 0);
@@ -22380,11 +22380,21 @@
               if (it.reqId) noteParts.push('REQ-' + it.reqId);
               if (isRes) noteParts.push('Reseller 10%');
               noteParts.push(isUnpaid ? 'BELUM BAYAR' : ('Lunas (' + pay + ')'));
+              const hppTotal = Math.round(hppUnit * qty * 100) / 100;
+              const _fgInvAcc = (() => {
+                const _accs = Array.isArray(window._SB_ACCOUNTS_CACHE_) ? window._SB_ACCOUNTS_CACHE_ : [];
+                const _hit = _accs.find(a => /PERSEDIAAN.*BARANG\s*JADI|BARANG\s*JADI/i.test(String(a.account_name || '')));
+                return _hit ? String(_hit.account_code).trim() : '110000';
+              })();
               const gl = [
                 { account_code: debitAcc, debit: totalDiterima, credit: 0, description: 'Penjualan Stok Jadi ' + aroma + ' ' + ml + 'ml (' + seller + ')' }
               ];
               if (diskon > 0) gl.push({ account_code: '510031', debit: diskon, credit: 0, description: 'Diskon Reseller ' + aroma });
               gl.push({ account_code: '300000', debit: 0, credit: hargaKotor, description: 'Penjualan Stok Jadi ' + aroma + ' ' + ml + 'ml (' + seller + ')' });
+              if (hppTotal > 0) {
+                gl.push({ account_code: '400000', debit: hppTotal, credit: 0, description: 'HPP Stok Jadi ' + aroma + ' ' + ml + 'ml (' + seller + ')' });
+                gl.push({ account_code: _fgInvAcc, debit: 0, credit: hppTotal, description: 'Persediaan Barang Jadi Keluar ' + aroma + ' ' + ml + 'ml (' + seller + ')' });
+              }
               const r = await window.vsSbCallRpc_('post_order_atomic', {
                 p_order: {
                   period_code: _pCode,
