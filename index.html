@@ -5761,8 +5761,17 @@
       const _ptbEl = document.getElementById('purTableBody'); if (_ptbEl) _ptbEl.innerHTML = data.recentPurchases.map(p => '<tr><td class="py-1.5 pr-2 text-slate-500">' + p.date + '</td><td class="py-1.5 pr-2 font-mono text-[10px]">' + p.inv + '</td><td class="py-1.5 pr-2">' + p.deskripsi + ' (' + p.qty + ')</td><td class="py-1.5 pr-2 text-slate-600">' + p.supplier + '</td><td class="py-1.5 text-right font-bold">' + fmtRp(p.total) + '</td></tr>').join('');
 
       // Stock summary & table
-      document.getElementById('stockSummaryCards').innerHTML = [['AMAN', data.stockCounts.AMAN, 'text-emerald-700'], ['MENIPIS', data.stockCounts.MENIPIS, 'text-amber-600'], ['KOSONG', data.stockCounts.KOSONG, 'text-rose-700'], ['KURANG', data.stockCounts.KURANG, 'text-rose-700']]
-        .map(s => '<div class="bg-white rounded-2xl border p-3"><p class="text-xs text-slate-500">' + s[0] + '</p><p class="text-2xl font-bold ' + s[2] + '">' + s[1] + '</p></div>').join('');
+      const _sc = Object.assign({ AMAN: 0, MENIPIS: 0, KOSONG: 0, KURANG: 0 }, data.stockCounts || {});
+      if ((!data.stockCounts || (Number(_sc.AMAN || 0) + Number(_sc.MENIPIS || 0) + Number(_sc.KOSONG || 0) + Number(_sc.KURANG || 0)) === 0) && Array.isArray(data.allStock) && data.allStock.length) {
+        _sc.AMAN = 0; _sc.MENIPIS = 0; _sc.KOSONG = 0; _sc.KURANG = 0;
+        data.allStock.forEach(stItem => {
+          const stKey = String(stItem.status || 'AMAN').toUpperCase();
+          if (_sc[stKey] !== undefined) _sc[stKey]++;
+        });
+        data.stockCounts = _sc;
+      }
+      document.getElementById('stockSummaryCards').innerHTML = [['AMAN', _sc.AMAN, 'text-emerald-700'], ['MENIPIS', _sc.MENIPIS, 'text-amber-600'], ['KOSONG', _sc.KOSONG, 'text-rose-700'], ['KURANG', _sc.KURANG, 'text-rose-700']]
+        .map(s => '<div class="bg-white rounded-2xl border p-3"><p class="text-xs text-slate-500">' + s[0] + '</p><p class="text-2xl font-bold ' + s[2] + '">' + (Number(s[1]) || 0) + '</p></div>').join('');
       renderStockTable();
 
       // Finance cards (Receivable)
@@ -18840,6 +18849,7 @@
                         if (cnt[st] !== undefined) cnt[st]++;
                         if (st !== 'AMAN') alerts.push(s);
                       });
+                      APP_DATA.stockCounts = cnt;
                       APP_DATA.alertList = alerts;
                       const badges = document.querySelectorAll('#stockSummaryCards > div, #stockCards > div');
                       if (badges.length >= 4) {
@@ -20013,6 +20023,7 @@
             const st = String(s.status || 'AMAN').toUpperCase();
             if (cnt[st] !== undefined) cnt[st]++;
           });
+          window.APP_DATA.stockCounts = cnt;
           const cards = document.querySelectorAll('#stockSummaryCards > div, #stockCards > div');
           if (cards.length >= 4) {
             [cnt.AMAN, cnt.MENIPIS, cnt.KOSONG, cnt.KURANG].forEach((val, i) => {
