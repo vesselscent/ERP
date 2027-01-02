@@ -15790,12 +15790,52 @@
         const saved = localStorage.getItem(_rekonLSKeyBal(akun));
         inp.value = saved !== null ? saved : '';
       }
-      if (!force && typeof FULL_GL_CACHE !== 'undefined' && FULL_GL_CACHE && Array.isArray(FULL_GL_CACHE.rows)) {
+      const _cfg = (typeof window.vsResolveSbConfig_ === 'function') ? window.vsResolveSbConfig_() : { url: '', key: '' };
+      const _tok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
+      const _per = (typeof activePeriod === 'function') ? activePeriod() : 'JAN-27';
+      if (!force && typeof FULL_GL_CACHE !== 'undefined' && FULL_GL_CACHE && Array.isArray(FULL_GL_CACHE.rows) && (!_tok || (FULL_GL_CACHE._src === 'SB' && FULL_GL_CACHE.period === _per))) {
         renderRekonRows();
         return;
       }
       const tbody = document.getElementById('rekonTableBody');
       if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-slate-400">Memuat mutasi General Ledger...</td></tr>';
+      if (_cfg.url && _cfg.key && _tok) {
+        const _hdr = { 'apikey': _cfg.key, 'Authorization': 'Bearer ' + _tok };
+        const _accMap = {};
+        (Array.isArray(window._SB_ACCOUNTS_CACHE_) ? window._SB_ACCOUNTS_CACHE_ : []).forEach(a => {
+          _accMap[String(a.account_code || '').trim()] = String(a.account_name || '');
+        });
+        fetch(_cfg.url + '/rest/v1/general_ledger?select=entry_date,ref_no,source_module,source_ref,account_code,description,debit,credit&period_code=eq.' + encodeURIComponent(_per) + '&order=entry_date.asc,id.asc&limit=2000', { headers: _hdr })
+          .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .then(arr => {
+            const rows = (Array.isArray(arr) ? arr : []).map(x => {
+              const iso = String(x.entry_date || '').slice(0, 10);
+              const dp = iso.split('-');
+              const ac = String(x.account_code || '').trim();
+              return {
+                ref: String(x.ref_no || x.source_ref || 'TANPA-REF').trim(),
+                tgl: dp.length === 3 ? (dp[2] + '/' + dp[1] + '/' + dp[0]) : iso,
+                date: iso,
+                akun: ac,
+                namaAkun: _accMap[ac] || '',
+                nama: '',
+                ket: String(x.description || ''),
+                debit: Number(x.debit || 0),
+                credit: Number(x.credit || 0),
+                sourceModule: String(x.source_module || '')
+              };
+            });
+            FULL_GL_CACHE = { rows: rows, _src: 'SB', period: _per };
+            if (typeof _vsRpcCount !== 'undefined') _vsRpcCount = 0;
+            if (typeof vsUpdateTopLoader_ === 'function') try { vsUpdateTopLoader_(); } catch (_) {}
+            if (document.body) document.body.classList.remove('vs-rpc-loading', 'vs-data-loading');
+            renderRekonRows();
+          })
+          .catch(err => {
+            if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-rose-600">Gagal memuat mutasi dari Supabase: ' + escHtml((err && err.message) || err) + '</td></tr>';
+          });
+        return;
+      }
       google.script.run
         .withSuccessHandler(res => {
           FULL_GL_CACHE = res;
