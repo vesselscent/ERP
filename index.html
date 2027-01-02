@@ -5532,10 +5532,26 @@
       const fgTotalVal = fgList.reduce((a, x) => a + (Number(x.saldo || 0) * Number(x.hppUnit || 0)), 0);
       const strip = document.getElementById('stockTotalStrip');
       if (strip) {
+        const _combVal = Math.round(rawTotalVal + fgTotalVal);
+        const _tbPool = (Array.isArray(window._SB_TB_CACHE_) && window._SB_TB_CACHE_.length)
+          ? window._SB_TB_CACHE_
+          : ((typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.tbRows)) ? APP_DATA.tbRows : []);
+        const _invTbRow = _tbPool.find(x => String(x.account_code || x.akun || '').trim() === '110000');
+        const _neracaInv = _invTbRow
+          ? Math.round(Number(_invTbRow.ending_balance !== undefined ? _invTbRow.ending_balance : (_invTbRow.akhir !== undefined ? _invTbRow.akhir : (_invTbRow.saldoAkhir || 0))))
+          : Math.round(Number((APP_DATA && APP_DATA.kpi && APP_DATA.kpi.persediaan) || 0));
+        const _invDiff = _combVal - _neracaInv;
+        const _isKlop = Math.abs(_invDiff) < 100;
+        const _diffCardCls = _isKlop ? 'border-emerald-300 bg-emerald-50/80' : 'border-rose-300 bg-rose-50/80';
+        const _diffBadge = _isKlop
+          ? '<span class="ml-1.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-200 text-emerald-800">KLOP &#10003;</span>'
+          : '<span class="ml-1.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-rose-200 text-rose-800">SELISIH</span>';
+        const _diffSign = _invDiff > 0 ? '+' : '';
         strip.innerHTML =
           '<div class="rounded-xl border bg-slate-50 px-3 py-2"><div class="text-[10px] text-slate-500 font-semibold">Bahan Baku (Movement Stok)</div><div class="font-extrabold font-mono text-slate-900">' + fmtRp(rawTotalVal) + '</div></div>' +
           '<div class="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2"><div class="text-[10px] text-emerald-700 font-semibold">Barang Jadi (' + fgTotalQty + ' botol siap jual)</div><div class="font-extrabold font-mono text-emerald-900">' + fmtRp(fgTotalVal) + '</div></div>' +
-          '<div class="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2"><div class="text-[10px] text-indigo-700 font-semibold">Total Nilai Gabungan (Opsi 1)</div><div class="font-extrabold font-mono text-indigo-900">' + fmtRp(rawTotalVal + fgTotalVal) + '</div></div>';
+          '<div class="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2"><div class="text-[10px] text-indigo-700 font-semibold">Total Nilai Gabungan (Opsi 1)</div><div class="font-extrabold font-mono text-indigo-900">' + fmtRp(_combVal) + '</div></div>' +
+          '<div class="rounded-xl border ' + _diffCardCls + ' px-3 py-2"><div class="flex items-center justify-between text-[10px] font-semibold text-slate-600"><span>Saldo Neraca (110000)</span>' + _diffBadge + '</div><div class="font-extrabold font-mono text-slate-900">' + fmtRp(_neracaInv) + '</div><div class="text-[10px] font-mono mt-0.5 ' + (_isKlop ? 'text-emerald-700' : 'text-rose-700 font-bold') + '">Selisih (Stok &minus; Neraca): ' + _diffSign + fmtRp(_invDiff) + '</div></div>';
       }
 
       if (filter === 'FG' || filter === 'ALL') {
