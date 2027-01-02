@@ -16026,9 +16026,14 @@
     let INV_PREV_GROUPS = {};
     let INV_PREV_CURRENT_REF = '';
 
-    function _invPrevClassify(ref, ket) {
+    function _invPrevClassify(ref, ket, sourceModule) {
       const r = String(ref || '').trim().toUpperCase();
       const k = String(ket || '').toUpperCase();
+      const sm = String(sourceModule || '').trim().toUpperCase();
+      if (sm === 'PURCHASE') return { code: 'PUR', label: 'Purchase', badge: 'bg-amber-50 text-amber-800' };
+      if (/SETTLEMENT|FINANCE|EXPENSE|CASH_IN|TRANSFER|PAYROLL|BAGI_HASIL|CADANGAN/.test(sm)) {
+        return { code: 'FIN', label: sm === 'SETTLEMENT_AP' ? 'Finance (Bayar Hutang)' : (sm === 'SETTLEMENT_AR' ? 'Finance (Terima Piutang)' : 'Finance'), badge: 'bg-indigo-50 text-indigo-700' };
+      }
       if (/^(PUR|INV|RTP|PB)-/.test(r) || /^PAY-INV-/.test(r) || k.indexOf('PEMBELIAN') !== -1) {
         if (/^PAY-INV-/.test(r)) return { code: 'FIN', label: 'Finance (Bayar Hutang)', badge: 'bg-emerald-50 text-emerald-700' };
         return { code: 'PUR', label: 'Purchase', badge: 'bg-amber-50 text-amber-800' };
@@ -16053,12 +16058,52 @@
     }
 
     function loadInvPreviewList(force) {
-      if (!force && typeof FULL_GL_CACHE !== 'undefined' && FULL_GL_CACHE && Array.isArray(FULL_GL_CACHE.rows)) {
+      if (!force && typeof FULL_GL_CACHE !== 'undefined' && FULL_GL_CACHE && Array.isArray(FULL_GL_CACHE.rows) && FULL_GL_CACHE._src === 'SB') {
         renderInvPreviewList();
         return;
       }
       const tbody = document.getElementById('invPrevTableBody');
       if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-slate-400">Memuat jurnal Purchasing &amp; Finance...</td></tr>';
+      const _cfg = (typeof window.vsResolveSbConfig_ === 'function') ? window.vsResolveSbConfig_() : { url: '', key: '' };
+      const _tok = sessionStorage.getItem('vs_sb_token_v1') || localStorage.getItem('vs_sb_token_v1') || '';
+      if (_cfg.url && _cfg.key && _tok) {
+        const _per = (typeof activePeriod === 'function') ? activePeriod() : 'JAN-27';
+        const _hdr = { 'apikey': _cfg.key, 'Authorization': 'Bearer ' + _tok };
+        const _accMap = {};
+        (Array.isArray(window._SB_ACCOUNTS_CACHE_) ? window._SB_ACCOUNTS_CACHE_ : []).forEach(a => {
+          _accMap[String(a.account_code || '').trim()] = String(a.account_name || '');
+        });
+        fetch(_cfg.url + '/rest/v1/general_ledger?select=entry_date,ref_no,source_module,source_ref,account_code,description,debit,credit&period_code=eq.' + encodeURIComponent(_per) + '&order=entry_date.asc,id.asc&limit=2000', { headers: _hdr })
+          .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .then(arr => {
+            const rows = (Array.isArray(arr) ? arr : []).map(x => {
+              const iso = String(x.entry_date || '').slice(0, 10);
+              const dp = iso.split('-');
+              const ac = String(x.account_code || '').trim();
+              return {
+                ref: String(x.ref_no || x.source_ref || 'TANPA-REF').trim(),
+                tgl: dp.length === 3 ? (dp[2] + '/' + dp[1] + '/' + dp[0]) : iso,
+                date: iso,
+                akun: ac,
+                namaAkun: _accMap[ac] || '',
+                nama: '',
+                ket: String(x.description || ''),
+                debit: Number(x.debit || 0),
+                credit: Number(x.credit || 0),
+                sourceModule: String(x.source_module || '')
+              };
+            });
+            FULL_GL_CACHE = { rows: rows, _src: 'SB', period: _per };
+            if (typeof _vsRpcCount !== 'undefined') _vsRpcCount = 0;
+            if (typeof vsUpdateTopLoader_ === 'function') try { vsUpdateTopLoader_(); } catch (_) {}
+            if (document.body) document.body.classList.remove('vs-rpc-loading', 'vs-data-loading');
+            renderInvPreviewList();
+          })
+          .catch(err => {
+            if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-rose-600">Gagal memuat jurnal dari Supabase: ' + escHtml((err && err.message) || err) + '</td></tr>';
+          });
+        return;
+      }
       google.script.run
         .withSuccessHandler(res => {
           FULL_GL_CACHE = res;
@@ -16084,6 +16129,7 @@
             tgl: r.tgl || r.date || '-',
             nama: r.nama || '',
             ket: r.ket || r.keterangan || '',
+            sourceModule: r.sourceModule || '',
             totalD: 0,
             totalK: 0,
             lines: [],
@@ -16100,7 +16146,7 @@
 
       const q = String((document.getElementById('invPrevSearch') || {}).value || '').trim().toLowerCase();
       const allList = Object.values(groups).map(g => {
-        const cls = _invPrevClassify(g.ref, g.ket);
+        const cls = _invPrevClassify(g.ref, g.ket, g.sourceModule);
         return Object.assign({}, g, { cat: cls });
       }).filter(g => g.cat.code === 'PUR' || g.cat.code === 'FIN').reverse();
 
@@ -16140,7 +16186,7 @@
       const g = INV_PREV_GROUPS[ref];
       if (!g) return showToast('Data jurnal tidak ditemukan.', true);
       INV_PREV_CURRENT_REF = ref;
-      const cls = _invPrevClassify(g.ref, g.ket);
+      const cls = _invPrevClassify(g.ref, g.ket, g.sourceModule);
       const isBal = Math.abs(g.totalD - g.totalK) < 0.5;
       document.getElementById('ipModalCat').textContent = 'BUKTI TRANSAKSI • ' + cls.label.toUpperCase();
       document.getElementById('ipModalRef').textContent = g.ref;
@@ -16182,7 +16228,7 @@
     function copyInvPreviewText() {
       const g = INV_PREV_GROUPS[INV_PREV_CURRENT_REF];
       if (!g) return;
-      const cls = _invPrevClassify(g.ref, g.ket);
+      const cls = _invPrevClassify(g.ref, g.ket, g.sourceModule);
       const lines = [
         'BUKTI TRANSAKSI (' + cls.label + ')',
         'Ref: ' + g.ref,
@@ -16209,7 +16255,7 @@
     function printInvPreview() {
       const g = INV_PREV_GROUPS[INV_PREV_CURRENT_REF];
       if (!g) return;
-      const cls = _invPrevClassify(g.ref, g.ket);
+      const cls = _invPrevClassify(g.ref, g.ket, g.sourceModule);
       const rows = g.lines.map(l => {
         const d = Number(l.debit || 0);
         const k = Number(l.credit || 0);
