@@ -22626,6 +22626,13 @@
           if (res && res.message && typeof showToast === 'function') showToast(res.message, false);
           if (typeof FULL_GL_CACHE !== 'undefined') FULL_GL_CACHE = null;
           if (typeof onOk === 'function') onOk(res);
+          // Auto-refresh data live dari Supabase setelah aksi (Lunasi Piutang/Hutang, Produksi, dll.)
+          if (typeof window.vsHydrateFastFromSupabase_ === 'function') {
+            clearTimeout(window._vsAutoRehydrateT_);
+            window._vsAutoRehydrateT_ = setTimeout(() => {
+              try { window.vsHydrateFastFromSupabase_(); } catch (_) {}
+            }, 220);
+          }
         }).catch(err => {
           if (lockedBtn && typeof vsStopLoader === 'function') vsStopLoader(lockedBtn, idle);
           if (typeof showToast === 'function') showToast('Gagal Supabase (' + fn + '): ' + ((err && err.message) || err), true);
