@@ -20145,9 +20145,58 @@
             if (typeof renderFgRequests === 'function') try { renderFgRequests(); } catch (_) {}
           }
 
-          // 2. Sync piutangList dari _SB_ORDERS_CACHE_ (hanya yang BELUM BAYAR & tidak VOID)
+          // 2. Sync piutangList dari _SB_ORDERS_CACHE_ + kurangi pelunasan/cicilan SETTLEMENT_AR live dari general_ledger
           const _arSrc = (Array.isArray(window._SB_ALL_AR_CACHE_) && window._SB_ALL_AR_CACHE_.length) ? window._SB_ALL_AR_CACHE_ : window._SB_ORDERS_CACHE_;
           if (Array.isArray(_arSrc) && _arSrc.length) {
+            const _arPaidMap = {};
+            const _ordByNo = {};
+            _arSrc.forEach(o => {
+              const no = parseInt(String(o.order_no || '').replace(/[^0-9]/g, ''), 10) || 0;
+              if (no) _ordByNo[no] = o;
+            });
+            try {
+              const _arGlArr = Array.isArray(window._SB_AR_PAID_CACHE_) ? window._SB_AR_PAID_CACHE_ : [];
+              _arGlArr.forEach(g => {
+                let rem = Number(g.credit || 0);
+                if (!(rem > 0)) return;
+                let sr = String(g.source_ref || '').trim().toUpperCase();
+                if (!sr || sr.indexOf('PEL-AR-') === 0) sr = String(g.ref_no || '').replace(/^PEL-/i, '').trim().toUpperCase();
+                const batchIdx = sr.indexOf('SLS-BATCH-');
+                if (batchIdx !== -1) {
+                  const rawToks = sr.slice(batchIdx + 10).split(',').map(x => parseInt(String(x || '').replace(/[^0-9]/g, ''), 10) || 0).filter(n => n > 0);
+                  const matched = [];
+                  rawToks.forEach(n => {
+                    if (_ordByNo[n] && matched.indexOf(n) === -1) matched.push(n);
+                  });
+                  matched.sort((a, b) => {
+                    const da = String(_ordByNo[a].order_date || '');
+                    const db = String(_ordByNo[b].order_date || '');
+                    return da !== db ? da.localeCompare(db) : (a - b);
+                  });
+                  for (let ii = 0; ii < matched.length && rem > 0; ii++) {
+                    const nk = matched[ii];
+                    const orig = Number(_ordByNo[nk].total_amount || 0);
+                    const already = Number(_arPaidMap[nk] || 0);
+                    const need = Math.max(0, orig - already);
+                    if (need <= 0) continue;
+                    const take = Math.min(rem, need);
+                    _arPaidMap[nk] = already + take;
+                    rem -= take;
+                  }
+                } else {
+                  let singleNo = 0;
+                  const mSls = sr.match(/^SLS-(\d+)$/) || sr.match(/^AR-(\d+)$/) || sr.match(/^(\d+)$/);
+                  if (mSls) singleNo = parseInt(mSls[1], 10) || 0;
+                  if (!singleNo) {
+                    const mDesc = String(g.description || '').match(/ORDER\s*#?(\d+)/i);
+                    if (mDesc) singleNo = parseInt(mDesc[1], 10) || 0;
+                  }
+                  if (singleNo > 0) {
+                    _arPaidMap[singleNo] = Number(_arPaidMap[singleNo] || 0) + rem;
+                  }
+                }
+              });
+            } catch (_) {}
             const ar = [];
             _arSrc.forEach(o => {
               const st = String(o.status || '').toUpperCase();
@@ -20156,6 +20205,10 @@
               if (!/BELUM\s*BAYAR|PIUTANG|UNPAID/.test(st + ' ' + nt)) return;
               const no = parseInt(String(o.order_no || '').replace(/[^0-9]/g, ''), 10) || 0;
               if (!no) return;
+              const totalAsli = Number(o.total_amount || 0);
+              const terbayar = Math.min(totalAsli, Math.round(Number(_arPaidMap[no] || 0)));
+              const sisa = Math.max(0, Math.round(totalAsli - terbayar));
+              if (sisa <= 0 && totalAsli > 0) return;
               const umur = dayDiff(o.order_date);
               const iso = String(o.order_date || '').slice(0, 10);
               const dp = iso.split('-');
@@ -20170,7 +20223,9 @@
                 consentrate: String(o.variant || ''),
                 ml: mlNum,
                 qty: qtyNum,
-                total: Number(o.total_amount || 0),
+                total: sisa,
+                totalAsli: totalAsli,
+                terbayar: terbayar,
                 umurHari: umur,
                 isOverdue30: umur > 30
               });
@@ -21590,12 +21645,19 @@
             if (_allArRes && _allArRes.ok) { const a = await _allArRes.json(); window._SB_ALL_AR_CACHE_ = Array.isArray(a) ? a : []; }
             if (_allApRes && _allApRes.ok) { const p = await _allApRes.json(); window._SB_ALL_AP_CACHE_ = Array.isArray(p) ? p : []; }
           } catch (_) {}
-          // Fetch pelunasan hutang (SETTLEMENT_AP) live dari general_ledger sebelum reapply List Hutang
+          // Fetch pelunasan hutang (SETTLEMENT_AP) & piutang (SETTLEMENT_AR) live dari general_ledger sebelum reapply List Piutang/Hutang
           try {
-            const _apGlRes = await fetch(cfg.url + '/rest/v1/general_ledger?select=source_ref,ref_no,debit,entry_date,account_code&or=(source_module.eq.SETTLEMENT_AP,ref_no.like.PEL-AP-*)&debit=gt.0&order=entry_date.asc,id.asc', { headers }).catch(() => null);
+            const [_apGlRes, _arGlRes] = await Promise.all([
+              fetch(cfg.url + '/rest/v1/general_ledger?select=source_ref,ref_no,debit,entry_date,account_code&or=(source_module.eq.SETTLEMENT_AP,ref_no.like.PEL-AP-*)&debit=gt.0&order=entry_date.asc,id.asc', { headers }).catch(() => null),
+              fetch(cfg.url + '/rest/v1/general_ledger?select=source_ref,ref_no,description,credit,entry_date,account_code&or=(source_module.eq.SETTLEMENT_AR,ref_no.like.PEL-AR-*)&credit=gt.0&order=entry_date.asc,id.asc', { headers }).catch(() => null)
+            ]);
             if (_apGlRes && _apGlRes.ok) {
               const _apArr = await _apGlRes.json();
               window._SB_AP_PAID_CACHE_ = Array.isArray(_apArr) ? _apArr : [];
+            }
+            if (_arGlRes && _arGlRes.ok) {
+              const _arArr = await _arGlRes.json();
+              window._SB_AR_PAID_CACHE_ = Array.isArray(_arArr) ? _arArr : [];
             }
           } catch (_) {}
                     if (typeof window.vsReapplySbDeepSubmenus_ === 'function') window.vsReapplySbDeepSubmenus_();
